@@ -11,7 +11,7 @@ contract ImdChristmasTreeV3 {
     uint256 public constant deadline = 1798761600;
     uint256 public constant ROUND = 1;
     uint256 public constant BIND_WINDOW = 1 hours;
-    uint256 public constant ATTEMPT_WINDOW = 14 days;
+    uint16 public constant MAX_PANEL_SIZE = 100;
 
     struct Ornament {
         address owner;
@@ -21,17 +21,25 @@ contract ImdChristmasTreeV3 {
         string wish;
         uint256 wishId;
     }
+
     struct Wish {
         uint256 id;
         address author;
         uint16 slot;
         string wish;
     }
+
     struct Definition {
         string key;
         string value;
     }
-    enum AttemptStatus { None, Active, Voided, Settled }
+    enum AttemptStatus {
+        None,
+        Active,
+        Voided,
+        Settled
+    }
+
     struct Attempt {
         address starter;
         uint64 startedAt;
@@ -61,7 +69,9 @@ contract ImdChristmasTreeV3 {
 
     event JudgingTermsSet(address indexed signer, bytes32 indexed rulesHash);
     event SalesOpened();
-    event OrnamentBought(uint16 indexed slot, address indexed buyer, uint8 kind, uint24 color, string wish, address indexed referrer);
+    event OrnamentBought(
+        uint16 indexed slot, address indexed buyer, uint8 kind, uint24 color, string wish, address indexed referrer
+    );
     event WishSubmitted(uint256 indexed wishId, address indexed author, string wish);
     event AttemptStarted(uint256 indexed attempt, address indexed starter, bytes32 snapshot);
     event GoalBound(uint256 indexed attempt, bytes16 indexed goalId);
@@ -115,20 +125,28 @@ contract ImdChristmasTreeV3 {
         _;
     }
 
-    function setJudgingTerms(address signer, uint16 panel, uint16 quorum, uint16 agreed,
-        string calldata questionText, Definition[] calldata entries) external configure outsideClaim
-    {
-        if (signer == address(0) || signer == owner || panel < 50 || quorum < 50 || agreed < 50
-            || quorum > panel || agreed > panel || bytes(questionText).length == 0
-            || !Text.safe(questionText) || entries.length > 32 || bytes(questionText).length > 4096)
+    function setJudgingTerms(
+        address signer,
+        uint16 panel,
+        uint16 quorum,
+        uint16 agreed,
+        string calldata questionText,
+        Definition[] calldata entries
+    ) external configure outsideClaim {
+        if (
+            signer == address(0) || signer == owner || panel < 50 || quorum < 50 || agreed < 50
+                || panel > MAX_PANEL_SIZE || agreed < quorum || agreed > panel || !Text.safe(questionText, 2000)
+                || entries.length > 32
+        ) {
             revert InvalidConfiguration();
+        }
         delete definitions;
         string memory previous = "binding";
         for (uint256 i; i < entries.length; ++i) {
             Definition calldata entry = entries[i];
-            if (!Text.safe(entry.key) || !Text.safe(entry.value) || !Text.less(previous, entry.key)
-                || bytes(entry.key).length > 128 || bytes(entry.value).length > 4096)
+            if (!Text.safe(entry.key, 64) || !Text.safe(entry.value, 512) || !Text.less(previous, entry.key)) {
                 revert InvalidConfiguration();
+            }
             definitions.push(entry);
             previous = entry.key;
         }
@@ -167,11 +185,15 @@ contract ImdChristmasTreeV3 {
     }
 
     function prices() external pure returns (uint256[7] memory values) {
-        for (uint8 i = 1; i <= 7; ++i) values[i - 1] = price(i);
+        for (uint8 i = 1; i <= 7; ++i) {
+            values[i - 1] = price(i);
+        }
     }
 
     function buy(uint16 slot, uint8 kind, uint24 color, string calldata wish, address referrer)
-        external payable outsideClaim
+        external
+        payable
+        outsideClaim
     {
         if (!salesOpen()) revert NotOpen();
         if (slot >= SLOT_COUNT) revert InvalidSlot();
@@ -205,7 +227,8 @@ contract ImdChristmasTreeV3 {
     }
 
     function snapshotHash() public view returns (bytes32) {
-        return keccak256(abi.encode(block.chainid, address(this), ROUND, wishes.length, wishesHash, totalGiftContributed));
+        return
+            keccak256(abi.encode(block.chainid, address(this), ROUND, wishes.length, wishesHash, totalGiftContributed));
     }
 
     function winnerCount() public view returns (uint256) {
@@ -213,8 +236,9 @@ contract ImdChristmasTreeV3 {
     }
 
     function startAttempt() external outsideClaim returns (uint256 n) {
-        if (block.timestamp < deadline || wishes.length == 0 || settled || activeAttempt != 0)
+        if (block.timestamp < deadline || wishes.length == 0 || settled || activeAttempt != 0) {
             revert SettlementUnavailable();
+        }
         n = ++attemptCount;
         activeAttempt = n;
         attempts[n] = Attempt(msg.sender, uint64(block.timestamp), 0, bytes16(0), AttemptStatus.Active);
@@ -224,19 +248,22 @@ contract ImdChristmasTreeV3 {
     function bindGoal(bytes16 goalId) external outsideClaim {
         Attempt storage a = attempts[activeAttempt];
         if (activeAttempt == 0 || a.starter != msg.sender) revert Unauthorized();
-        if (a.goalId != bytes16(0) || goalId == bytes16(0) || usedGoalIds[goalId]
-            || block.timestamp >= uint256(a.startedAt) + BIND_WINDOW) revert SettlementUnavailable();
+        if (
+            a.goalId != bytes16(0) || goalId == bytes16(0) || usedGoalIds[goalId]
+                || block.timestamp >= uint256(a.startedAt) + BIND_WINDOW
+        ) revert SettlementUnavailable();
         a.goalId = goalId;
         a.boundAt = uint64(block.timestamp);
         usedGoalIds[goalId] = true;
         emit GoalBound(activeAttempt, goalId);
     }
 
+    /// @notice Releases an expired reservation that never bound a Goal.
     function voidExpiredAttempt() external outsideClaim {
         Attempt storage a = attempts[activeAttempt];
-        if (activeAttempt == 0 || (a.goalId == bytes16(0)
-            ? block.timestamp < uint256(a.startedAt) + BIND_WINDOW
-            : block.timestamp < uint256(a.boundAt) + ATTEMPT_WINDOW)) revert SettlementUnavailable();
+        if (activeAttempt == 0 || a.goalId != bytes16(0) || block.timestamp < uint256(a.startedAt) + BIND_WINDOW) {
+            revert SettlementUnavailable();
+        }
         _voidAttempt();
     }
 
@@ -250,13 +277,26 @@ contract ImdChristmasTreeV3 {
         Attempt storage a = attempts[activeAttempt];
         if (activeAttempt == 0 || a.goalId == bytes16(0)) revert SettlementUnavailable();
         return string.concat(
-            "contract=", Text.hexLower(abi.encodePacked(address(this))),
-            ";chain=", Text.decimal(block.chainid), ";round=1;attempt=", Text.decimal(activeAttempt),
-            ";start=", Text.decimal(a.startedAt), ";bind=", Text.decimal(a.boundAt),
-            ";goal=", Text.hexLower(abi.encodePacked(a.goalId)),
-            ";snapshot=", Text.hexLower(abi.encodePacked(snapshotHash())),
-            ";rules=", Text.hexLower(abi.encodePacked(rulesHash)),
-            ";wishes=", Text.decimal(wishes.length), ";k=", Text.decimal(winnerCount())
+            "contract=",
+            Text.hexLower(abi.encodePacked(address(this))),
+            ";chain=",
+            Text.decimal(block.chainid),
+            ";round=1;attempt=",
+            Text.decimal(activeAttempt),
+            ";start=",
+            Text.decimal(a.startedAt),
+            ";bind=",
+            Text.decimal(a.boundAt),
+            ";goal=",
+            Text.hexLower(abi.encodePacked(a.goalId)),
+            ";snapshot=",
+            Text.hexLower(abi.encodePacked(snapshotHash())),
+            ";rules=",
+            Text.hexLower(abi.encodePacked(rulesHash)),
+            ";wishes=",
+            Text.decimal(wishes.length),
+            ";k=",
+            Text.decimal(winnerCount())
         );
     }
 
@@ -266,10 +306,19 @@ contract ImdChristmasTreeV3 {
             defs = string.concat(defs, ',"', definitions[i].key, '":"', definitions[i].value, '"');
         }
         return string.concat(
-            '{"answerType":"bytes32[]","chainId":', Text.decimal(block.chainid),
-            ',"definitions":', defs, '},"evidence":"panel","head":', Text.decimal(winnerCount()),
-            ',"question":"', question, '","v":1,"window":{"fromBlock":', Text.decimal(fromBlock),
-            ',"toBlock":', Text.decimal(toBlock), '}}'
+            '{"answerType":"bytes32[]","chainId":',
+            Text.decimal(block.chainid),
+            ',"definitions":',
+            defs,
+            '},"evidence":"panel","head":',
+            Text.decimal(winnerCount()),
+            ',"question":"',
+            question,
+            '","v":1,"window":{"fromBlock":',
+            Text.decimal(fromBlock),
+            ',"toBlock":',
+            Text.decimal(toBlock),
+            "}}"
         );
     }
 
@@ -277,23 +326,28 @@ contract ImdChristmasTreeV3 {
         return OracleV2.digest(a, block.chainid, address(this));
     }
 
+    /// @notice Settles a signed verdict or records a signed terminal failure for the active Goal.
     function settle(OracleV2.OracleAttestation calldata a, bytes calldata signature) external outsideClaim {
         Attempt storage job = attempts[activeAttempt];
-        if (activeAttempt == 0 || job.goalId == bytes16(0) || settled
-            || block.timestamp >= uint256(job.boundAt) + ATTEMPT_WINDOW) revert SettlementUnavailable();
-        if (a.chainId != block.chainid || a.answerType != 5 || a.requestId == bytes32(0)
-            || usedRequestIds[a.requestId] || a.issuedAt < job.boundAt || a.issuedAt > block.timestamp
-            || block.timestamp > a.expiresAt || a.panelSize < minPanelSize || a.quorum < minQuorum
-            || a.agreed < minAgreed || a.quorum > a.panelSize || a.agreed > a.panelSize
-            || a.fromBlock > a.toBlock || a.toBlock >= block.number
-            || a.questionHash != keccak256(bytes(questionDocument(a.fromBlock, a.toBlock)))
-            || OracleV2.recover(OracleV2.digest(a, block.chainid, address(this)), signature) != oracleSigner)
+        if (activeAttempt == 0 || job.goalId == bytes16(0) || settled) revert SettlementUnavailable();
+        if (
+            a.chainId != block.chainid || a.answerType != 5 || a.requestId == bytes32(0) || usedRequestIds[a.requestId]
+                || a.issuedAt < job.boundAt || a.issuedAt > block.timestamp || block.timestamp > a.expiresAt
+                || a.panelSize < minPanelSize || a.quorum < minQuorum || a.agreed < minAgreed
+                || a.panelSize > MAX_PANEL_SIZE || a.agreed < a.quorum || a.agreed > a.panelSize
+                || a.fromBlock > a.toBlock || a.toBlock >= block.number
+                || a.questionHash != keccak256(bytes(questionDocument(a.fromBlock, a.toBlock)))
+                || OracleV2.recover(OracleV2.digest(a, block.chainid, address(this)), signature) != oracleSigner
+        ) {
             revert InvalidAttestation();
+        }
 
         uint256 k = winnerCount();
-        if (a.answer.length != 64 + 32 * k) revert InvalidAttestation();
+        if (
+            a.answer.length != 64 + 32 * k || uint256(bytes32(a.answer[:32])) != 32
+                || uint256(bytes32(a.answer[32:64])) != k
+        ) revert InvalidAttestation();
         bytes32[] memory answer = abi.decode(a.answer, (bytes32[]));
-        if (answer.length != k || keccak256(a.answer) != keccak256(abi.encode(answer))) revert InvalidAttestation();
         usedRequestIds[a.requestId] = true;
         bool allVoid = true;
         for (uint256 i; i < k; ++i) {
@@ -348,24 +402,43 @@ contract ImdChristmasTreeV3 {
         if (!success) revert TransferFailed();
     }
 
-    function ornamentCount() external view returns (uint256) { return soldSlots.length; }
-    function wishCount() external view returns (uint256) { return wishes.length; }
-    function slotsOf(address account) external view returns (uint16[] memory) { return ownedSlots[account]; }
-    function winners() external view returns (uint256[] memory) { return winningWishIds; }
+    function ornamentCount() external view returns (uint256) {
+        return soldSlots.length;
+    }
+
+    function wishCount() external view returns (uint256) {
+        return wishes.length;
+    }
+
+    function slotsOf(address account) external view returns (uint16[] memory) {
+        return ownedSlots[account];
+    }
+
+    function winners() external view returns (uint256[] memory) {
+        return winningWishIds;
+    }
+
     function wishById(uint256 id) external view returns (Wish memory) {
         if (id == 0 || id > wishes.length) revert InvalidWishId();
         return wishes[id - 1];
     }
+
     function ornamentsPage(uint256 start, uint256 count) external view returns (Ornament[] memory page) {
         uint256 length = _pageLength(soldSlots.length, start, count);
         page = new Ornament[](length);
-        for (uint256 i; i < length; ++i) page[i] = ornaments[soldSlots[start + i]];
+        for (uint256 i; i < length; ++i) {
+            page[i] = ornaments[soldSlots[start + i]];
+        }
     }
+
     function wishesPage(uint256 start, uint256 count) external view returns (Wish[] memory page) {
         uint256 length = _pageLength(wishes.length, start, count);
         page = new Wish[](length);
-        for (uint256 i; i < length; ++i) page[i] = wishes[start + i];
+        for (uint256 i; i < length; ++i) {
+            page[i] = wishes[start + i];
+        }
     }
+
     function _pageLength(uint256 size, uint256 start, uint256 count) private pure returns (uint256) {
         if (start >= size) return 0;
         uint256 available = size - start;

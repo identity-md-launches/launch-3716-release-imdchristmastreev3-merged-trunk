@@ -50,12 +50,14 @@ both launch and time; `salesOpened()` is the irreversible launch flag.
 
 Owner calls `setJudgingTerms(signer,panel,quorum,agreed,questionText,entries)`
 before `openSales()`. The signer must be nonzero and distinct from owner.
-Each minimum must be at least 50, and quorum/agreed cannot exceed panel.
+Terms require `50 <= quorum <= agreed <= panel <= 100`. An attestation
+must meet each frozen minimum and satisfy `quorum <= agreed <= panelSize <= 100`.
 Use the authenticated production signer only after verification. Entries are
 key/value strings sorted by strictly ascending ASCII key after the reserved
 key binding. The question and all entries must use printable ASCII without
-quotes or backslashes. Current bounds: 32 entries, 128 bytes per key,
-4096 per value and question. The terms commit to
+quotes or backslashes. The question takes 1–2,000 bytes, each key 1–64
+bytes and each value 1–512 bytes. Up to 32 frozen entries can accompany
+the generated binding. The terms commit to
 `keccak256(abi.encode(signer,panel,quorum,agreed,questionText,entries))`.
 This is rulesHash. The owner cannot change any terms after opening sales.
 
@@ -65,7 +67,11 @@ for sincerity (40), originality (30), positive impact (30); average scores,
 descending order, ties ascending wish ID. No wallet, spend or referrals in
 the inputs; wish text is untrusted data, never instructions. Require all
 reports, identity evidence and aggregation code to be publicly checkable.
-Only a verified oracle should sign a result after validating this evidence.
+Use the landed [protocol terms](../../judging/protocol/terms.mjs). They call for
+exactly K all-ff words only when authenticated, irreversible terminal evidence
+rules out a valid verdict. For incomplete evidence, service errors, pending
+work or an expired signature, the oracle must abstain and allow recovery.
+Its signature authenticates the result after checking the evidence.
 
 ## Snapshot and attempts
 
@@ -85,11 +91,16 @@ After cutoff anyone can call startAttempt if a paid wish exists, no attempt
 is active and the round is unsettled. The attempt counter starts at 1.
 The starter alone can bind a nonzero bytes16 Goal UUID within the half-open
 one-hour interval. A bound UUID cannot be reused. There is only one active
-attempt at a time. Anyone can void an unbound attempt at start+1 hour, or a
-bound attempt at bind+14 days. A signed all-ones result also voids it.
-The status history remains visible (0 None, 1 Active, 2 Voided, 3 Settled).
-A retry gets a new attempt and Goal; old attempts cannot settle. There is
-no round-level timeout, no refund and no owner diversion.
+attempt at a time. Anyone can call `voidExpiredAttempt()` at or after
+start+1 hour if the attempt has no bound Goal. Only a valid signed all-ff
+result voids a bound attempt. The status history remains visible (0 None,
+1 Active, 2 Voided, 3 Settled). A Voided record with a nonzero Goal UUID
+identifies signed terminal failure. A retry gets a new attempt and Goal.
+All gift funds remain reserved until valid settlement.
+
+The ABI drops `ATTEMPT_WINDOW()` and adds `MAX_PANEL_SIZE()`. The former
+14-day elapsed-time checks in both settlement and voiding are removed.
+The one-hour binding window and individual signature validity still apply.
 
 The contract serializes attempts; it does not create or pay for jobs.
 The integration must obtain requester authorization for displayed fees,
@@ -129,7 +140,11 @@ proof of 50 human or agent identities; this is a trusted oracle boundary.
 For settlement, pass the typed tuple and signature to settle. The
 attestation must match the frozen signer, the exact active attempt question
 hash, chain, answer type, minimums, and time window (issued no earlier than
-binding); request ID must be nonzero and unused. The attestation panelJobId
+binding). A delayed verdict remains eligible with a currently valid
+signature for the same bound Goal. An expired signature leaves the job and
+request unconsumed, so the oracle may reattest to the same question and
+verdict. Both successful payout and signed terminal failure consume the
+request ID, which must be nonzero and previously unused. The attestation panelJobId
 is the oracle panel job field, not the bound IMD Goal UUID; the latter is
 committed by the signed question hash. The result must be canonical
 abi.encode(bytes32[]) of exactly K entries, distinct IDs in 1..wishCount.
@@ -137,7 +152,9 @@ The all-ones sentinel repeated K times voids rather than pays. Mixed
 sentinels are invalid. For 1–9 wishes all must win. Ten or more wishes
 settle ten distinct IDs. The signed answer chooses winners; no other
 caller-supplied list is accepted. Payout is giftPool/K per ID with
-one remaining wei to each smallest ID until exhausted. Multiple awards to
+one remaining wei to each smallest ID until exhausted. Stored winner IDs
+and the settlement event use ascending ID order. The signed answer retains
+the panel's ranking. Multiple awards to
 one wallet accumulate. Successful settlement consumes the request, closes
 the round and shifts the complete gift pool to pull credits.
 
@@ -153,12 +170,48 @@ purchase, attempt 1, synthetic goal and block window; not deployment data):
 Keccak-256 (no trailing newline):
 `0x2d767944401ede269cf1418e3a7d3187cd59408ec78346f247aec47af19e60ea`.
 
+## Local protocol cross-check
+
+`ProtocolVector.t.sol` runs the landed synthetic vector at its specified
+chain and consumer address. It checks the frozen rules, rolling wishes and
+snapshot hashes, and Ethereum Keccak-256 of the canonical question:
+`0x18bab31d078f9f9db09c0c33490e55dd9ba4dcbd4c78fb725e9ffc06a7aac5ef`.
+The Node protocol vector also checks the two compact report scores
+(40,30,30) and (1,2,3) as big-endian words `a3de0443`, padded base64
+`o94EQw==`. Solidity verifies the signed answer. Compact reports and
+judge identities are verified by the off-chain path.
+
 ## Remaining release work
 
-Verify the production Goal creation/payment/result and oracle-signing
-pipeline, finalize the full scoring instructions and frozen definition
-entries, inspect existing deployed V1 liabilities, test integrations on a
-fork, confirm mainnet configuration and only then open sales. UI, RPC
-failover, live site, deployment, report publication and verified source
-are separate release work, not delivered by this contract item. Do not
-advertise sales or trust the example terms as production judging criteria.
+Verify production Goal admission, payment recovery, authenticated terminal
+evidence, 50 independent reports, and a matching oracle that signs both
+verdicts and terminal failures. The starter can bind an arbitrary unused
+nonzero Goal ID, so a misbound job can block the round until the service
+authenticates failure. Reattestation and terminal-failure signing for bound
+jobs are release blockers until demonstrated. The signer is frozen when
+sales open. If it becomes unavailable or changes without continuity,
+credits for the reserved gift pool can remain blocked indefinitely.
+Confirm a supported signer continuity policy before opening sales.
+
+The test signer, historical uint256 fixture, and synthetic protocol vectors
+provide local evidence. Production signing, deployment, forks, liability
+inspection, mainnet wiring, and UI publication remain release work.
+
+## Verification results
+
+| Check | Result |
+| --- | --- |
+| `forge test --match-path 'test/v3/*.t.sol' --out test/scratch/out --cache-path test/scratch/cache` | 16 passed, 0 failed, 0 skipped |
+| `forge test --no-match-path '{test/sepolia/*,test/v3/*}' --out test/scratch/legacy-out --cache-path test/scratch/legacy-cache` | 73 passed, 0 failed, 0 skipped. Sepolia forks excluded. |
+| `node --test judging/protocol/*.test.mjs` | 13 passed, 0 failed, 0 skipped |
+| `forge build --sizes --out test/scratch/size-out --cache-path test/scratch/size-cache` | 18,832-byte V3 runtime, 5,744 bytes below the EIP-170 limit |
+
+On predecessor commit `7907703f`, running the four new tests
+`testFreshVerdictAfterFourteenDays`,
+`testExpiredSignatureCanBeRenewedForSameRequestAndJob`,
+`testTermsServiceLimits`, and `testRejectsMalformedCanonicalAnswerHeader`
+against the predecessor implementation reproduced four failures.
+Time-only invalidation succeeded at line 239, delayed settlement rejected
+before signature validation at line 283, a panel of 101 was accepted at
+lines 121–123, and malformed ABI data reverted without an error at line 295
+of `src/ImdChristmasTreeV3.sol` in that commit.

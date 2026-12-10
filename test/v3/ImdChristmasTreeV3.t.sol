@@ -7,7 +7,9 @@ import {OracleV2} from "../../src/v3/OracleV2.sol";
 
 contract OracleFixtureVerifier {
     function recover(OracleV2.OracleAttestation calldata a, address target, bytes calldata sig)
-        external pure returns (address)
+        external
+        pure
+        returns (address)
     {
         return OracleV2.recover(OracleV2.digest(a, 1, target), sig);
     }
@@ -84,7 +86,9 @@ contract TreeV3Test is Test {
 
     function ids(uint256 n) private pure returns (bytes32[] memory result) {
         result = new bytes32[](n);
-        for (uint256 i; i < n; ++i) result[i] = bytes32(n - i);
+        for (uint256 i; i < n; ++i) {
+            result[i] = bytes32(n - i);
+        }
     }
 
     function testSize() public view {
@@ -128,6 +132,46 @@ contract TreeV3Test is Test {
         tree.setJudgingTerms(vm.addr(KEY), 49, 49, 49, "q", defs);
         vm.expectRevert(Tree.Unauthorized.selector);
         tree.setJudgingTerms(vm.addr(KEY), 50, 50, 50, "q", defs);
+    }
+
+    function testTermsServiceLimits() public {
+        Tree.Definition[] memory defs = new Tree.Definition[](1);
+        defs[0] = Tree.Definition(repeatX(64), repeatX(512));
+        address signer = vm.addr(KEY);
+
+        vm.startPrank(OWNER);
+        vm.expectRevert(Tree.InvalidConfiguration.selector);
+        tree.setJudgingTerms(signer, 101, 50, 50, "q", defs);
+        vm.expectRevert(Tree.InvalidConfiguration.selector);
+        tree.setJudgingTerms(signer, 100, 51, 50, "q", defs);
+        vm.expectRevert(Tree.InvalidConfiguration.selector);
+        tree.setJudgingTerms(signer, 100, 50, 101, "q", defs);
+        vm.expectRevert(Tree.InvalidConfiguration.selector);
+        tree.setJudgingTerms(signer, 100, 50, 50, repeatX(2001), defs);
+        vm.expectRevert(Tree.InvalidConfiguration.selector);
+        tree.setJudgingTerms(signer, 100, 50, 50, "", defs);
+        tree.setJudgingTerms(signer, 100, 50, 50, repeatX(2000), defs);
+
+        defs[0].value = repeatX(513);
+        vm.expectRevert(Tree.InvalidConfiguration.selector);
+        tree.setJudgingTerms(signer, 50, 50, 50, "q", defs);
+        defs[0].value = "";
+        vm.expectRevert(Tree.InvalidConfiguration.selector);
+        tree.setJudgingTerms(signer, 50, 50, 50, "q", defs);
+        defs[0] = Tree.Definition(repeatX(65), "v");
+        vm.expectRevert(Tree.InvalidConfiguration.selector);
+        tree.setJudgingTerms(signer, 50, 50, 50, "q", defs);
+        vm.expectRevert(Tree.InvalidConfiguration.selector);
+        tree.setJudgingTerms(signer, 50, 50, 50, "q", new Tree.Definition[](33));
+        vm.stopPrank();
+    }
+
+    function repeatX(uint256 length) private pure returns (string memory) {
+        bytes memory result = new bytes(length);
+        for (uint256 i; i < length; ++i) {
+            result[i] = "x";
+        }
+        return string(result);
     }
 
     function testPaidOnlyAndSplits() public {
@@ -208,7 +252,9 @@ contract TreeV3Test is Test {
 
     function testTenOfEleven() public {
         open();
-        for (uint16 i; i < 11; ++i) buy(alice, i, address(0));
+        for (uint16 i; i < 11; ++i) {
+            buy(alice, i, address(0));
+        }
         uint256 pool = tree.giftPool();
         start(bytes16(uint128(1)));
         submit(attestation(ids(10)));
@@ -216,7 +262,7 @@ contract TreeV3Test is Test {
         assertEq(tree.claimable(alice), pool);
     }
 
-    function testRetryTimeoutAndSignedVoid() public {
+    function testUnboundTimeoutSignedFailureAndRetry() public {
         open();
         buy(alice, 0, address(0));
         uint256 pool = tree.giftPool();
@@ -246,15 +292,83 @@ contract TreeV3Test is Test {
         bytes memory sig = sign(a);
         vm.expectRevert(Tree.InvalidAttestation.selector);
         tree.settle(a, sig);
-        vm.warp(block.timestamp + 14 days);
-        tree.voidExpiredAttempt();
+        a.requestId = bytes32(uint256(125));
+        reject(a); // A fresh request ID does not make the old question valid.
         assertEq(tree.giftPool(), pool);
-        tree.startAttempt();
-        tree.bindGoal(bytes16(uint128(3)));
+        (,,, bytes16 firstGoal, Tree.AttemptStatus firstStatus) = tree.attempts(1);
+        assertEq(firstGoal, bytes16(0));
+        assertEq(uint256(firstStatus), uint256(Tree.AttemptStatus.Voided));
+        (,,, bytes16 failedGoal, Tree.AttemptStatus failedStatus) = tree.attempts(2);
+        assertEq(failedGoal, bytes16(uint128(1)));
+        assertEq(uint256(failedStatus), uint256(Tree.AttemptStatus.Voided));
+
         a = attestation(ids(1));
+        reject(a); // A consumed request cannot be reused even with a newly signed question.
         a.requestId = bytes32(uint256(124));
         submit(a);
         assertEq(tree.claimable(alice), pool);
+    }
+
+    function testFreshVerdictAfterFourteenDays() public {
+        open();
+        buy(alice, 0, address(0));
+        uint256 pool = tree.giftPool();
+        start(bytes16(uint128(1)));
+        vm.warp(END + 15 days);
+        vm.prank(bob);
+        vm.expectRevert(Tree.SettlementUnavailable.selector);
+        tree.voidExpiredAttempt();
+        vm.prank(OWNER);
+        vm.expectRevert(Tree.SettlementUnavailable.selector);
+        tree.voidExpiredAttempt();
+        vm.expectRevert(Tree.SettlementUnavailable.selector);
+        tree.startAttempt();
+        assertEq(tree.activeAttempt(), 1);
+        assertEq(tree.giftPool(), pool);
+        submit(attestation(ids(1)));
+        assertEq(tree.claimable(alice), pool);
+        (,,,, Tree.AttemptStatus status) = tree.attempts(1);
+        assertEq(uint256(status), uint256(Tree.AttemptStatus.Settled));
+    }
+
+    function testExpiredSignatureCanBeRenewedForSameRequestAndJob() public {
+        open();
+        buy(alice, 0, address(0));
+        uint256 pool = tree.giftPool();
+        start(bytes16(uint128(1)));
+        OracleV2.OracleAttestation memory original = attestation(ids(1));
+        bytes memory expired = sign(original);
+        vm.warp(END + 30 days);
+        vm.expectRevert(Tree.InvalidAttestation.selector);
+        tree.settle(original, expired);
+        assertFalse(tree.usedRequestIds(original.requestId));
+        assertEq(tree.activeAttempt(), 1);
+        assertEq(tree.giftPool(), pool);
+
+        OracleV2.OracleAttestation memory renewed = attestation(ids(1));
+        assertEq(renewed.requestId, original.requestId);
+        assertEq(renewed.panelJobId, original.panelJobId);
+        assertEq(renewed.questionHash, original.questionHash);
+        assertEq(renewed.answer, original.answer);
+        vm.expectRevert(Tree.InvalidAttestation.selector);
+        tree.settle(renewed, expired);
+        submit(renewed);
+        assertTrue(tree.usedRequestIds(original.requestId));
+        assertEq(tree.claimable(alice), pool);
+    }
+
+    function testRejectsMalformedCanonicalAnswerHeader() public {
+        open();
+        buy(alice, 0, address(0));
+        start(bytes16(uint128(1)));
+        OracleV2.OracleAttestation memory a = attestation(ids(1));
+        a.answer = abi.encode(uint256(64), uint256(1), uint256(1));
+        reject(a);
+        a.answer = abi.encode(uint256(32), uint256(2), uint256(1));
+        reject(a);
+        a.answer = abi.encode(uint256(32), uint256(0), uint256(1));
+        reject(a);
+        assertFalse(tree.usedRequestIds(a.requestId));
     }
 
     function testTamperAndInvalidIds() public {
@@ -309,6 +423,19 @@ contract TreeV3Test is Test {
         a.quorum = 49;
         reject(a);
         a = attestation(ids(1));
+        a.panelSize = 101;
+        reject(a);
+        a = attestation(ids(1));
+        a.panelSize = 51;
+        a.quorum = 51;
+        reject(a);
+        a = attestation(ids(1));
+        a.agreed = 51;
+        reject(a);
+        a = attestation(ids(1));
+        a.fromBlock = 91;
+        reject(a);
+        a = attestation(ids(1));
         a.issuedAt = uint64(block.timestamp + 1);
         reject(a);
         a = attestation(ids(1));
@@ -355,7 +482,8 @@ contract TreeV3Test is Test {
         a.agreed = 51;
         a.issuedAt = 1796850385;
         a.expiresAt = 1796936785;
-        bytes memory sig = hex"ebc5d6137b3e9c0309c37c0d4c1d06a41bf5a42a39940b82133cfd5780f6189368c9dca2f4772ef1b86cf1c3ee33a1ebf2ee7dbffe687417e00d3575cd3776071c";
+        bytes memory sig =
+            hex"ebc5d6137b3e9c0309c37c0d4c1d06a41bf5a42a39940b82133cfd5780f6189368c9dca2f4772ef1b86cf1c3ee33a1ebf2ee7dbffe687417e00d3575cd3776071c";
         OracleFixtureVerifier verifier = new OracleFixtureVerifier();
         address target = address(bytes20(hex"014dabf6f940c9c383d9ef48636f70d842f65d7a"));
         address signer = address(bytes20(hex"5598aa9146215bc13eb26f2c692ad1461fd32982"));

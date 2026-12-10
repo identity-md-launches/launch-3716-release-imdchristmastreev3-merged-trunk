@@ -12,7 +12,7 @@
   },
   {
     "type": "function",
-    "name": "ATTEMPT_WINDOW",
+    "name": "BIND_WINDOW",
     "inputs": [],
     "outputs": [
       {
@@ -25,13 +25,13 @@
   },
   {
     "type": "function",
-    "name": "BIND_WINDOW",
+    "name": "MAX_PANEL_SIZE",
     "inputs": [],
     "outputs": [
       {
         "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
+        "type": "uint16",
+        "internalType": "uint16"
       }
     ],
     "stateMutability": "view"
