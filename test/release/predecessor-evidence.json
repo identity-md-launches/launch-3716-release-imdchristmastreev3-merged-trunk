@@ -1,0 +1,32 @@
+{
+  "purpose": "Read-only recheck of the attributable Sepolia V1 predecessor; no state is imported into V3.",
+  "source": "Sepolia public JSON-RPC endpoint documented in web/tools/judging/README.md",
+  "chainId": 11155111,
+  "address": "0xfb0c33907d902e7cc49fad5ce36b2ebc95072d6f",
+  "block": 12307905,
+  "blockHash": "0x70d89703f17d25d93494f6f278ff722e1b9e8340ba11bb9e6f3377d900a46c58",
+  "blockTimestamp": 1796892372,
+  "runtimeBytes": 12515,
+  "runtimeCodeHash": "0xd9b4cb446c250276298d950e342e7cf2d8b3cc9672eb79dc2ca62ca719d4cd85",
+  "balanceWei": "0",
+  "reads": {
+    "owner()(address)": "0x48e4e74fe1d0c14404ceb57b9fec5b21329c6ec9",
+    "feeBeneficiary()(address)": "0x48e4e74fe1d0c14404ceb57b9fec5b21329c6ec9",
+    "pendingOwner()(address)": "0x0000000000000000000000000000000000000000",
+    "judge()(address)": "0x0000000000000000000000000000000000000000",
+    "launched()(bool)": false,
+    "deadline()(uint256)": "0",
+    "outcome()(uint8)": "0",
+    "wishCount()(uint256)": "0",
+    "ornamentCount()(uint256)": "0",
+    "treasury()(uint256)": "0",
+    "totalClaimable()(uint256)": "0",
+    "claimable(address)(uint256)": "0"
+  },
+  "callArguments": {
+    "claimable(address)": [
+      "0x48e4e74fe1d0c14404ceb57b9fec5b21329c6ec9"
+    ]
+  },
+  "blockSelection": "Finalized header at query time; all account reads pinned to its block number."
+}
