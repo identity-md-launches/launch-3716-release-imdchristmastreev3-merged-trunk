@@ -284,6 +284,8 @@ contract TreeV3Test is Test {
         OracleV2.OracleAttestation memory a = attestation(voidIds);
         submit(a);
         assertTrue(tree.usedRequestIds(a.requestId));
+        assertEq(tree.attemptRequestIds(2), a.requestId);
+        assertEq(tree.attemptRequestIds(1), bytes32(0));
         assertEq(tree.activeAttempt(), 0);
         tree.startAttempt();
         vm.expectRevert(Tree.SettlementUnavailable.selector);
@@ -306,6 +308,7 @@ contract TreeV3Test is Test {
         reject(a); // A consumed request cannot be reused even with a newly signed question.
         a.requestId = bytes32(uint256(124));
         submit(a);
+        assertEq(tree.attemptRequestIds(3), a.requestId);
         assertEq(tree.claimable(alice), pool);
     }
 
@@ -342,6 +345,7 @@ contract TreeV3Test is Test {
         vm.expectRevert(Tree.InvalidAttestation.selector);
         tree.settle(original, expired);
         assertFalse(tree.usedRequestIds(original.requestId));
+        assertEq(tree.attemptRequestIds(1), bytes32(0));
         assertEq(tree.activeAttempt(), 1);
         assertEq(tree.giftPool(), pool);
 
@@ -433,6 +437,9 @@ contract TreeV3Test is Test {
         a.agreed = 51;
         reject(a);
         a = attestation(ids(1));
+        a.fromBlock = 100;
+        reject(a);
+        a = attestation(ids(1));
         a.fromBlock = 91;
         reject(a);
         a = attestation(ids(1));
@@ -449,6 +456,15 @@ contract TreeV3Test is Test {
         tree.settle(a, new bytes(65));
         assertFalse(tree.settled());
         assertEq(tree.giftPool(), 0.00085 ether);
+    }
+
+    function testQuestionDocumentRejectsReversedWindow() public {
+        open();
+        buy(alice, 0, address(0));
+        start(bytes16(uint128(1)));
+        vm.expectRevert(Tree.InvalidAttestation.selector);
+        tree.questionDocument(99, 98);
+        assertTrue(bytes(tree.questionDocument(99, 99)).length > 0);
     }
 
     function reject(OracleV2.OracleAttestation memory a) private {

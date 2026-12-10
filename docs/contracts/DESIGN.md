@@ -96,7 +96,11 @@ start+1 hour if the attempt has no bound Goal. Only a valid signed all-ff
 result voids a bound attempt. The status history remains visible (0 None,
 1 Active, 2 Voided, 3 Settled). A Voided record with a nonzero Goal UUID
 identifies signed terminal failure. A retry gets a new attempt and Goal.
-All gift funds remain reserved until valid settlement.
+All gift funds remain reserved until valid settlement. The
+`attemptRequestIds(attempt)` getter records the consumed oracle request for
+a signed terminal failure or settlement. An active or abandoned unbound
+attempt has a zero request ID. The existing `attempts(attempt)` tuple and
+lifecycle events retain their ABI.
 
 The ABI drops `ATTEMPT_WINDOW()` and adds `MAX_PANEL_SIZE()`. The former
 14-day elapsed-time checks in both settlement and voiding are removed.
@@ -110,7 +114,9 @@ or independent reporting.
 
 ## Canonical question and attestation
 
-Call questionDocument(fromBlock,toBlock) only after binding. Exact compact
+Call questionDocument(fromBlock,toBlock) only after binding. A reversed
+window reverts with `InvalidAttestation()`, matching the protocol encoder's
+validation. Exact compact
 JSON has sorted top-level keys answerType, chainId, definitions, evidence,
 head, question, v, window. Definitions is an object with binding first then
 the frozen key/value entries. The binding is a lowercase semicolon-delimited
@@ -201,10 +207,19 @@ inspection, mainnet wiring, and UI publication remain release work.
 
 | Check | Result |
 | --- | --- |
-| `forge test --match-path 'test/v3/*.t.sol' --out test/scratch/out --cache-path test/scratch/cache` | 16 passed, 0 failed, 0 skipped |
+| `forge test --match-path 'test/v3/*.t.sol' --out test/scratch/out --cache-path test/scratch/cache` | 17 passed, 0 failed, 0 skipped |
 | `forge test --no-match-path '{test/sepolia/*,test/v3/*}' --out test/scratch/legacy-out --cache-path test/scratch/legacy-cache` | 73 passed, 0 failed, 0 skipped. Sepolia forks excluded. |
 | `node --test judging/protocol/*.test.mjs` | 13 passed, 0 failed, 0 skipped |
-| `forge build --sizes --out test/scratch/size-out --cache-path test/scratch/size-cache` | 18,832-byte V3 runtime, 5,744 bytes below the EIP-170 limit |
+| `forge build --sizes --out test/scratch/size-out --cache-path test/scratch/size-cache` | 18,972-byte V3 runtime, 5,604 bytes below the EIP-170 limit |
+
+The Forge runs used `FOUNDRY_SOLC` pointing to a preprovisioned Solc 0.8.30
+binary inside `test/scratch/`. Without a preinstalled compiler, this
+runner's default Solc provisioning returned `Read-only file system (os error 30)`.
+The generated ABI differs from the preceding ABI only by the
+`attemptRequestIds` getter. The historical attestation endpoint returned
+HTTP 200 and its domain, types, message, signature and signer matched
+`test/v3/oracle-fixture.json`. The delayed verdict, signature renewal,
+signed failure and compact report vectors are local fixtures.
 
 On predecessor commit `7907703f`, running the four new tests
 `testFreshVerdictAfterFourteenDays`,

@@ -107,6 +107,8 @@ contract ImdChristmasTreeV3 {
     mapping(bytes32 => bool) public usedRequestIds;
     uint256[] public winningWishIds;
     bool private payingClaim;
+    /// @notice The consumed oracle request for a settled or authentically failed attempt.
+    mapping(uint256 => bytes32) public attemptRequestIds;
 
     constructor(address initialOwner) {
         if (initialOwner == address(0)) revert InvalidAddress();
@@ -301,6 +303,7 @@ contract ImdChristmasTreeV3 {
     }
 
     function questionDocument(uint64 fromBlock, uint64 toBlock) public view returns (string memory) {
+        if (fromBlock > toBlock) revert InvalidAttestation();
         string memory defs = string.concat('{"binding":"', binding(), '"');
         for (uint256 i; i < definitions.length; ++i) {
             defs = string.concat(defs, ',"', definitions[i].key, '":"', definitions[i].value, '"');
@@ -349,6 +352,7 @@ contract ImdChristmasTreeV3 {
         ) revert InvalidAttestation();
         bytes32[] memory answer = abi.decode(a.answer, (bytes32[]));
         usedRequestIds[a.requestId] = true;
+        attemptRequestIds[activeAttempt] = a.requestId;
         bool allVoid = true;
         for (uint256 i; i < k; ++i) {
             if (answer[i] != bytes32(type(uint256).max)) allVoid = false;
