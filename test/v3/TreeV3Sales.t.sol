@@ -417,6 +417,91 @@ contract TreeV3SalesTest is TreeV3Fixture {
         assertEq(tree.judgingDefinitions().length, 1);
     }
 
+    // --- Review finding 73b782b7: frozen terms describe a strict majority of their panel ---------
+
+    function testTermsMustFreezeAStrictMajorityOfThePanel() public {
+        Tree.Definition[] memory defs = new Tree.Definition[](0);
+        vm.startPrank(OWNER);
+        vm.expectRevert(Tree.InvalidConfiguration.selector);
+        tree.setJudgingTerms(vm.addr(KEY), 100, 50, 50, "q", defs);
+        tree.setJudgingTerms(vm.addr(KEY), 100, 50, 51, "q", defs);
+        tree.setJudgingTerms(vm.addr(KEY), 100, 51, 51, "q", defs);
+        tree.setJudgingTerms(vm.addr(KEY), 99, 50, 50, "q", defs);
+        tree.setJudgingTerms(vm.addr(KEY), 50, 50, 50, "q", defs);
+        vm.stopPrank();
+        assertEq(tree.minPanelSize(), 50);
+        assertEq(tree.minQuorum(), 50);
+        assertEq(tree.minAgreed(), 50);
+    }
+
+    function testFuzzTermsAcceptOnlyAMajorityWithinTheLimits(uint16 panel, uint16 quorum, uint16 agreed) public {
+        panel = uint16(bound(panel, 45, 105));
+        quorum = uint16(bound(quorum, 45, 105));
+        agreed = uint16(bound(agreed, 45, 105));
+        // Within the 50..100 limits the majority rule excludes one point, half of a full panel: visit it often.
+        if (agreed % 4 == 0) (panel, quorum, agreed) = (100, 50, 50);
+        bool valid = panel >= 50 && quorum >= 50 && agreed >= quorum && agreed <= panel && panel <= 100
+            && uint256(agreed) * 2 > panel;
+        Tree.Definition[] memory defs = new Tree.Definition[](0);
+        vm.prank(OWNER);
+        if (!valid) vm.expectRevert(Tree.InvalidConfiguration.selector);
+        tree.setJudgingTerms(vm.addr(KEY), panel, quorum, agreed, "q", defs);
+        assertEq(tree.minAgreed(), valid ? agreed : 0);
+    }
+
+    // --- Review finding 47995710: the oracle lowercases an exact address or 32-byte hex value ----
+
+    string private constant MIXED_ADDRESS = "0x5598AA9146215BC13EB26F2C692AD1461FD32982";
+    string private constant LOWER_ADDRESS = "0x5598aa9146215bc13eb26f2c692ad1461fd32982";
+    string private constant MIXED_WORD = "0x91A3E491C9DC4A399BBC418154F1BDEEA77713BD81914D8BFEE20E14CBB39944";
+    string private constant LOWER_WORD = "0x91a3e491c9dc4a399bbc418154f1bdeea77713bd81914d8bfee20e14cbb39944";
+
+    function _setValue(string memory question, string memory key, string memory value, bool refused) private {
+        Tree.Definition[] memory defs = new Tree.Definition[](1);
+        defs[0] = Tree.Definition(key, value);
+        vm.prank(OWNER);
+        if (refused) vm.expectRevert(Tree.InvalidConfiguration.selector);
+        tree.setJudgingTerms(vm.addr(KEY), 50, 50, 50, question, defs);
+    }
+
+    function testUpperCaseAddressOrHashTextIsRefusedBeforeItCanFreeze() public {
+        // Exactly 0x and 40 or 64 hex digits with an upper-case digit: the service would hash another document.
+        _setValue("q", "signer", MIXED_ADDRESS, true);
+        _setValue("q", "signer", MIXED_WORD, true);
+        _setValue(MIXED_ADDRESS, "signer", "v", true);
+        _setValue(MIXED_WORD, "signer", "v", true);
+        _setValue("q", "signer", "0x000000000000000000000000000000000000000A", true);
+        _setValue("q", "signer", "0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF", true);
+        _setValue("q", MIXED_WORD, "v", true); // a key is checked by the same rule (and sorts before binding)
+        assertEq(tree.oracleSigner(), address(0), "refused terms were stored");
+
+        // The lower-case forms, and anything that is not exactly such a value, are text as before.
+        _setValue("q", "signer", LOWER_ADDRESS, false);
+        _setValue("q", "signer", LOWER_WORD, false);
+        _setValue(LOWER_ADDRESS, "signer", "v", false);
+        _setValue("q", "signer", "0x0000000000000000000000000000000000000001", false);
+        _setValue("q", "signer", string.concat("Signer ", MIXED_ADDRESS, "."), false);
+        _setValue("q", "signer", string.concat(MIXED_ADDRESS, "A"), false); // 41 digits
+        _setValue("q", "signer", "0x5598AA9146215BC13EB26F2C692AD1461FD3298", false); // 39 digits
+        _setValue("q", "signer", "0X5598AA9146215BC13EB26F2C692AD1461FD32982", false); // not the 0x prefix
+        _setValue("q", "signer", "0x5598AA9146215BC13EB26F2C692AD1461FD3298G", false); // not hex
+        _setValue("q", "signer", "0x5598AA9146215BC13EB26F2C692AD1461FD3298/", false);
+        _setValue("q", "signer", "0x5598AA9146215BC13EB26F2C692AD1461FD3298:", false);
+        _setValue("q", "signer", "0x5598AA9146215BC13EB26F2C692AD1461FD3298@", false);
+        _setValue("q", "signer", "0x5598AA9146215BC13EB26F2C692AD1461FD3298`", false);
+        _setValue("q", "signer", "0x5598AA9146215BC13EB26F2C692AD1461FD3298g", false);
+        _setValue("q", "signer", "ABCDEF", false);
+
+        // The frozen lower-case value is what the canonical document carries.
+        _setValue("q", "signer", LOWER_ADDRESS, false);
+        vm.prank(OWNER);
+        tree.openSales();
+        _buy(tree, alice, 0, 7, address(0));
+        _startAndBind(tree, bytes16(uint128(1)));
+        string memory document = tree.questionDocument(90, 99);
+        assertTrue(vm.contains(document, string.concat('"signer":"', LOWER_ADDRESS, '"},"evidence"')));
+    }
+
     // --- Audit finding 57e68e52: accepted terms must fit one mainnet transaction -----------------
 
     function _repeat(bytes1 c, uint256 n) private pure returns (string memory) {
@@ -436,7 +521,7 @@ contract TreeV3SalesTest is TreeV3Fixture {
             key[2] = bytes1(uint8(48 + i % 10));
             defs[i] = Tree.Definition(string(key), _repeat("v", 512));
         }
-        return abi.encodeCall(Tree.setJudgingTerms, (address(0xBEEF), 100, 50, 50, _repeat("q", 2000), defs));
+        return abi.encodeCall(Tree.setJudgingTerms, (address(0xBEEF), 100, 51, 51, _repeat("q", 2000), defs));
     }
 
     /// @dev Intrinsic transaction gas for calldata: EIP-2028 pricing and the EIP-7623 floor.

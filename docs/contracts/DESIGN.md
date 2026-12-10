@@ -50,15 +50,28 @@ both launch and time; `salesOpened()` is the irreversible launch flag.
 
 Owner calls `setJudgingTerms(signer,panel,quorum,agreed,questionText,entries)`
 before `openSales()`. The signer must be nonzero and distinct from owner.
-Terms require `50 <= quorum <= agreed <= panel <= 100`. An attestation
-must meet each frozen minimum and satisfy `quorum <= agreed <= panelSize <= 100`.
+Terms require `50 <= quorum <= agreed <= panel <= 100` and
+`2 * agreed > panel`. An attestation must meet each frozen minimum and satisfy
+`quorum <= agreed <= panelSize <= 100` and `2 * agreed > panelSize`: more than
+half of the attested panel gave the signed answer, whether it is a verdict or
+the all-ff failure. An attestation's panel size and quorum are the request's,
+and a request for this contract can be bought by anyone, so the three minimums
+alone let 50 of 100 seats settle the pool or void the owner's attempt under
+50/50/50 terms. With the majority rule 50 of 50, 50 of 99 and 51 of 100 are
+accepted and 50 of 100 is not, and two different answers can never both
+qualify for one panel.
 Use the authenticated production signer only after verification. Entries are
 key/value strings sorted by strictly ascending ASCII key after the reserved
 key binding. The question and all entries must use printable ASCII without
-quotes or backslashes. The question takes 1–2,000 bytes, each key 1–64
+quotes or backslashes. A question, key or value that is exactly `0x` followed
+by 40 or 64 hex digits is refused if any digit is upper-case: the oracle
+intake lowercases such a value before it hashes the question document, so a
+checksummed address or upper-case hash frozen as written could never match an
+attestation. Write addresses and hashes in lower case; inside a longer sentence
+they are plain text and are not changed. The question takes 1–2,000 bytes, each key 1–64
 bytes and each value 1–512 bytes. Up to 16 frozen entries
 (`MAX_DEFINITIONS`) can accompany the generated binding. A full-size set of
-16 entries with a 2,000-byte question costs about 11.7M gas as one
+16 entries with a 2,000-byte question costs about 11.8M gas as one
 transaction, inside the 16,777,216-gas transaction cap of Ethereum mainnet
 (EIP-7825); the earlier limit of 32 accepted sets that could not be mined. The terms commit to
 `keccak256(abi.encode(signer,panel,quorum,agreed,questionText,entries))`.
@@ -206,6 +219,19 @@ jobs are release blockers until demonstrated. The signer is frozen when
 sales open. If it becomes unavailable or changes without continuity,
 credits for the reserved gift pool can remain blocked indefinitely.
 Confirm a supported signer continuity policy before opening sales.
+
+The contract enforces only that the signer is not the owner's address. The
+owner chooses the signer, is the only starter, binds the Goal, and can buy
+wishes like anyone else, so the gift pool is safe from the owner only while
+the signer's key is independent of the owner. Publish the signer's provenance
+and independence before `openSales()`; this is a gate beside signer continuity.
+
+Wish IDs follow inclusion order and identical text is accepted from any
+wallet. The landed ranking breaks equal sums by ascending wish ID, so a
+byte-for-byte copy included before the original ranks ahead of it on equal
+scores. An on-chain uniqueness check would stop only exact copies. This is an
+accepted limitation of the landed definitions; if the owner wants copies
+scored differently, the definitions must say so before sales open.
 
 The test signer, historical uint256 fixture, and synthetic protocol vectors
 provide local evidence. Production signing, deployment, forks, liability

@@ -140,8 +140,8 @@ contract ImdChristmasTreeV3 {
     ) external configure outsideClaim {
         if (
             signer == address(0) || signer == owner || panel < 50 || quorum < 50 || agreed < 50
-                || panel > MAX_PANEL_SIZE || agreed < quorum || agreed > panel || !Text.safe(questionText, 2000)
-                || entries.length > MAX_DEFINITIONS
+                || panel > MAX_PANEL_SIZE || agreed < quorum || agreed > panel || uint256(agreed) * 2 <= panel
+                || !Text.safe(questionText, 2000) || entries.length > MAX_DEFINITIONS
         ) {
             revert InvalidConfiguration();
         }
@@ -345,7 +345,9 @@ contract ImdChristmasTreeV3 {
                 || a.issuedAt < job.boundAt || a.issuedAt > block.timestamp || block.timestamp > a.expiresAt
                 || a.panelSize < minPanelSize || a.quorum < minQuorum || a.agreed < minAgreed
                 || a.panelSize > MAX_PANEL_SIZE || a.agreed < a.quorum || a.agreed > a.panelSize
-                || a.fromBlock > a.toBlock || a.toBlock >= block.number
+                // The panel and quorum are the request's, which anyone can buy for this contract: more than
+                // half of the attested panel must have given the signed answer, whatever its size.
+                || uint256(a.agreed) * 2 <= a.panelSize || a.fromBlock > a.toBlock || a.toBlock >= block.number
                 || a.questionHash != keccak256(bytes(questionDocument(a.fromBlock, a.toBlock)))
                 || OracleV2.recover(OracleV2.digest(a, block.chainid, address(this)), signature) != oracleSigner
         ) {

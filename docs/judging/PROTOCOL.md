@@ -9,7 +9,9 @@ Keep sales disabled until the integration and contract blockers below are closed
 
 `PANEL_TERMS` sets the oracle panel size, minimum quorum and minimum agreed
 to 50 each. Those votes verify the work already produced by the 50 original
-judges. `frozenTerms(signer)` returns the arguments for
+judges. The three numbers are minimums; the contract also requires more than
+half of the attested panel to have given the signed answer
+(`2 * agreed > panelSize`). `frozenTerms(signer)` returns the arguments for
 `setJudgingTerms(signer,panel,quorum,agreed,question,entries)`.
 `frozenRulesHash(signer)` computes exactly
 `keccak256(abi.encode(address,uint16,uint16,uint16,string,(string,string)[]))`
@@ -54,7 +56,18 @@ integer block numbers. Hash the exact bytes with `questionHash`, with no
 trailing newline. The frozen question is 705 ASCII characters. Static
 definition keys are at most 10 characters and their values at most 394.
 `oracleRequest` adds the separate panel, quorum, validity and consumer
-fields for the API. Compare the returned quote's canonical question hash to
+fields for the API. They are not part of the hashed document. By default it
+asks for `ORACLE_PANEL`, a 75-seat panel with a quorum of 50: the frozen 50
+matching seats, two thirds of the panel, with room for 25 silent or differing
+seats. A request for 50 of 50 is still accepted by the contract but gets a
+signature only if every seat answers identically, and a bound attempt has no
+exit without one. `oracleRequest(fields, window, { panelSize, quorum })`
+takes other values and refuses any the contract could not accept: a panel
+below 50 or above 100, a quorum below 50, or a quorum that is not more than
+half the panel (100 seats need 51). A question, key or value that is exactly
+`0x` and 40 or 64 hex digits must be lower-case, as the intake lowercases it
+before hashing; the encoder and the contract both refuse the upper-case form.
+Compare the returned quote's canonical question hash to
 the contract view before authorization. Supply a finalized historical window
 on the contract chain, ending at the last pre-cutoff block, and verify the
 attestation's block hash independently. The documented API requires the
@@ -210,11 +223,14 @@ External dependencies requiring production evidence before sales:
   failure sentinel, signer provenance, and recovery or re-attestation without
   discarding the verdict. The predecessor's historical uint256 attestation
   establishes a format example only. [IMD service reference](https://imd.fun/docs/llms.txt)
-- The current V3 checkout permits anyone to void a bound attempt after 14 days
-  and rejects its settlement at the same deadline. Contract hardening must
-  remove the elapsed-time supersession of a bound Goal and support settling
-  a recovered verdict. Before any unbound-attempt recovery, reconcile paid but
-  unbound Goals with the payment service.
+- A bound attempt has no time-only expiry in the released contract. Nobody
+  can void it by waiting, and a verdict signed at any later time for the same
+  bound Goal still settles. Only a result signed by the frozen signer ends it:
+  a verdict pays, and the all-ff failure voids it for a retry. An unbound
+  attempt can be voided by anyone one hour after it started. A misbound or
+  abandoned Goal therefore does not release itself: it needs the signed
+  failure. Before any unbound-attempt recovery, reconcile paid but unbound
+  Goals with the payment service.
 
 ## Reproducing local checks
 

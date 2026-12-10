@@ -150,10 +150,13 @@ contract TreeV3Test is Test {
         vm.expectRevert(Tree.InvalidConfiguration.selector);
         tree.setJudgingTerms(signer, 100, 50, 101, "q", defs);
         vm.expectRevert(Tree.InvalidConfiguration.selector);
-        tree.setJudgingTerms(signer, 100, 50, 50, repeatX(2001), defs);
+        tree.setJudgingTerms(signer, 100, 51, 51, repeatX(2001), defs);
         vm.expectRevert(Tree.InvalidConfiguration.selector);
-        tree.setJudgingTerms(signer, 100, 50, 50, "", defs);
+        tree.setJudgingTerms(signer, 100, 51, 51, "", defs);
+        // Half of the frozen panel is not a majority of it (review finding 73b782b7).
+        vm.expectRevert(Tree.InvalidConfiguration.selector);
         tree.setJudgingTerms(signer, 100, 50, 50, repeatX(2000), defs);
+        tree.setJudgingTerms(signer, 100, 51, 51, repeatX(2000), defs);
 
         defs[0].value = repeatX(513);
         vm.expectRevert(Tree.InvalidConfiguration.selector);

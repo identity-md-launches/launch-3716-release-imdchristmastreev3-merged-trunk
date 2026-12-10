@@ -35,7 +35,19 @@ library CanonicalText {
             uint8 c = uint8(b[i]);
             if (c < 32 || c > 126 || c == 34 || c == 92) return false;
         }
-        return true;
+        return !upperHexWord(b);
+    }
+
+    /// @dev True for a value that is exactly 0x and 40 or 64 hex digits, at least one of them upper-case.
+    /// The oracle intake lowercases a value that is exactly an address or a 32-byte hex string before it
+    /// hashes the question document, so such a value frozen as written could never match an attestation.
+    function upperHexWord(bytes calldata b) private pure returns (bool upper) {
+        if ((b.length != 42 && b.length != 66) || b[0] != "0" || b[1] != "x") return false;
+        for (uint256 i = 2; i < b.length; ++i) {
+            uint8 c = uint8(b[i]);
+            if (c >= 65 && c <= 70) upper = true;
+            else if (c < 48 || (c > 57 && c < 97) || c > 102) return false;
+        }
     }
 
     function less(string memory a, string memory b) internal pure returns (bool) {

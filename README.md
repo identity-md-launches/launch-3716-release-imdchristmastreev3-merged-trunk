@@ -38,15 +38,21 @@ Named constants of the contract:
 | `deadline` | 1798761600 | 2027-01-01 00:00:00 UTC, exclusive for purchases |
 | `ROUND` | 1 | Round number committed in the snapshot |
 | `BIND_WINDOW` | 1 hour | Time the owner has to bind a Goal to a started attempt |
-| `MAX_PANEL_SIZE` | 100 | Largest panel an attestation may report |
+| `MAX_PANEL_SIZE` | 100 | Largest panel an attestation may report. More than half of the attested panel must have agreed (`2 * agreed > panelSize`), on top of the frozen minimums |
 | `MAX_DEFINITIONS` | 16 | Most frozen definitions `setJudgingTerms` accepts, chosen in the launch adaptation so the largest accepted terms fit one mainnet transaction |
+
+Named constant of the off-chain protocol encoder (`judging/protocol/terms.mjs`):
+
+| Constant | Value | Meaning |
+| --- | --- | --- |
+| `ORACLE_PANEL` | `{ panelSize: 75, quorum: 50 }` | The panel `oracleRequest` asks the oracle service for by default: the frozen 50 matching seats out of 75, so a silent or differing seat does not leave a bound attempt without a result. Chosen in the launch adaptation; the owner can pass other values, and a larger panel may be quoted a higher fee |
 
 ### After launch
 
 These are the owner's steps and none of them is made by the launch. Swarm activation stays pending until they are done.
 
 1. Read `owner()`, `feeBeneficiary()`, `salesOpened()`, `salesOpen()`, `oracleSigner()`, `wishCount()`, `giftPool()` and `totalClaimable()` at the deployment block and compare them with the release report.
-2. Verify the Swarm-to-oracle pipeline and the production signer as the design requires, then call `setJudgingTerms` and `openSales` from the owner. Terms freeze when sales open.
+2. Verify the Swarm-to-oracle pipeline and the production signer as the design requires, and publish the signer's provenance and its independence from the owner. Then call `setJudgingTerms` and `openSales` from the owner. Write any address or hash in the terms in lower case. Terms freeze when sales open.
 3. After the cutoff the owner calls `startAttempt()` and `bindGoal(goalId)`; anyone may deliver the signed result with `settle`.
 
 ## Web checks

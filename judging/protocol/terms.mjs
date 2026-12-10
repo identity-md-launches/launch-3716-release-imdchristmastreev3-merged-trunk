@@ -56,6 +56,11 @@ export const DEFINITIONS = Object.freeze([
 ].map(([key, value]) => Object.freeze({ key, value })));
 
 export const PANEL_TERMS = Object.freeze({ panel: 50, quorum: 50, agreed: 50 });
+// What oracleRequest asks the service for by default. The frozen terms are minimums: a panel larger than
+// its quorum still needs the frozen 50 matching seats, and one silent or differing seat no longer leaves
+// a bound attempt with neither a verdict nor a signed failure.
+export const ORACLE_PANEL = Object.freeze({ panelSize: 75, quorum: 50 });
+export const MAX_PANEL_SIZE = 100;
 export const PRODUCTION_SIGNER = null;
 
 export function goalHexToUuid(value) {
@@ -101,9 +106,13 @@ export function binding(fields) {
   return result;
 }
 
+// The oracle intake lowercases a value that is exactly an address or a 32-byte hex string before it
+// hashes, so one written with an upper-case digit is refused here as the contract refuses it.
 function safeText(value, maxLength) {
   requireThat(typeof value === 'string' && value.length > 0 && value.length <= maxLength &&
     !/[^\x20-\x7e]|["\\]/.test(value), 'Invalid canonical oracle text');
+  requireThat(!/^0x(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/.test(value) || !/[A-F]/.test(value),
+    'An address or 32-byte hex value must be lowercase');
 }
 
 function questionParts(fields, window, question, entries) {
@@ -134,12 +143,18 @@ export function questionHash(...args) {
   return keccak256(questionDocument(...args));
 }
 
-export function oracleRequest(fields, window) {
+// The service signs once `quorum` seats match, so the request must make every result it can sign one the
+// contract accepts: the frozen minimums, and more than half of the panel asked for.
+export function oracleRequest(fields, window, { panelSize, quorum } = ORACLE_PANEL) {
   const request = JSON.parse(questionDocument(fields, window));
   requireThat([request.chainId, request.window.fromBlock, request.window.toBlock].every(Number.isSafeInteger),
     'Oracle API window and chain require safe JSON integers');
+  requireThat(Number.isInteger(panelSize) && Number.isInteger(quorum) &&
+    panelSize >= PANEL_TERMS.panel && panelSize <= MAX_PANEL_SIZE &&
+    quorum >= Math.max(PANEL_TERMS.quorum, PANEL_TERMS.agreed) && quorum <= panelSize && quorum * 2 > panelSize,
+    'Oracle panel must meet the frozen minimums with a quorum above half the panel');
   return {
-    ...request, panelSize: PANEL_TERMS.panel, quorum: PANEL_TERMS.quorum, validForSeconds: 86400,
+    ...request, panelSize, quorum, validForSeconds: 86400,
     consumer: { chainId: request.chainId, verifyingContract: attemptContext(fields).contract },
   };
 }

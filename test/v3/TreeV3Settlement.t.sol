@@ -663,4 +663,100 @@ contract TreeV3SettlementTest is TreeV3Fixture {
         assertEq(address(tree).balance, 0);
         assertEq(tree.totalClaimable(), 0);
     }
+
+    // --- Review finding 73b782b7: more than half of the attested panel must have agreed ----------
+
+    function _panel(OracleV2.OracleAttestation memory a, uint16 panel, uint16 quorum, uint16 agreed)
+        private
+        view
+        returns (bytes memory)
+    {
+        a.panelSize = panel;
+        a.quorum = quorum;
+        a.agreed = agreed;
+        return _sign(tree, a);
+    }
+
+    function _twelveBound() private returns (uint256 pool) {
+        for (uint16 i; i < 12; ++i) {
+            _buy(tree, address(uint160(0xC000 + i)), i, 1, address(0));
+        }
+        pool = tree.giftPool();
+        _startAndBind(tree, bytes16(uint128(1)));
+    }
+
+    /// @dev The panel size and quorum come from the request, which any party can buy for this contract.
+    /// Frozen terms of 50/50/50 must not let 50 of 100 seats move the pool or void the owner's attempt.
+    function testHalfOfTheAttestedPanelNeitherSettlesNorVoids() public {
+        uint256 pool = _twelveBound();
+        assertEq(pool, 12 * 0.00085 ether);
+
+        OracleV2.OracleAttestation memory verdict = _attest(tree, _descending(10), 91);
+        bytes memory sig = _panel(verdict, 100, 50, 50);
+        vm.prank(stranger);
+        vm.expectRevert(Tree.InvalidAttestation.selector);
+        tree.settle(verdict, sig);
+
+        OracleV2.OracleAttestation memory failure = _attest(tree, _failure(10), 92);
+        sig = _panel(failure, 100, 50, 50);
+        vm.prank(stranger);
+        vm.expectRevert(Tree.InvalidAttestation.selector);
+        tree.settle(failure, sig);
+
+        assertFalse(tree.settled());
+        assertEq(tree.giftPool(), pool);
+        assertEq(tree.activeAttempt(), 1);
+        assertEq(uint8(_status(1)), uint8(Tree.AttemptStatus.Active));
+        assertFalse(tree.usedRequestIds(verdict.requestId));
+        assertFalse(tree.usedRequestIds(failure.requestId));
+
+        // One seat more than half is a majority: 51 of 100 voids or settles, as do 50 of 99 and 50 of 50.
+        uint256 state = vm.snapshotState();
+        sig = _panel(failure, 100, 50, 51);
+        tree.settle(failure, sig);
+        assertEq(uint8(_status(1)), uint8(Tree.AttemptStatus.Voided));
+        assertEq(tree.giftPool(), pool);
+        vm.revertToState(state);
+
+        uint16[3][4] memory accepted =
+            [[uint16(100), 50, 51], [uint16(100), 51, 51], [uint16(99), 50, 50], [uint16(50), 50, 50]];
+        for (uint256 i; i < accepted.length; ++i) {
+            state = vm.snapshotState();
+            sig = _panel(verdict, accepted[i][0], accepted[i][1], accepted[i][2]);
+            tree.settle(verdict, sig);
+            assertTrue(tree.settled());
+            assertEq(tree.giftPool(), 0);
+            assertEq(tree.totalClaimable(), 12 * 0.001 ether);
+            _assertSolvent(tree);
+            vm.revertToState(state);
+        }
+        assertFalse(tree.settled());
+    }
+
+    function testFuzzOnlyAMajorityOfTheAttestedPanelAboveTheFrozenFloorsSettles(
+        uint16 panel,
+        uint16 quorum,
+        uint16 agreed,
+        bool failed
+    ) public {
+        panel = uint16(bound(panel, 45, 105));
+        quorum = uint16(bound(quorum, 45, 105));
+        agreed = uint16(bound(agreed, 45, 105));
+        // Within the 50..100 limits the majority rule excludes one point, half of a full panel: visit it often.
+        if (agreed % 4 == 0) (panel, quorum, agreed) = (100, 50, 50);
+        uint256 pool = _twelveBound();
+        bool valid = panel >= 50 && quorum >= 50 && agreed >= quorum && agreed <= panel && panel <= 100
+            && uint256(agreed) * 2 > panel;
+
+        OracleV2.OracleAttestation memory a = _attest(tree, failed ? _failure(10) : _descending(10), 93);
+        bytes memory sig = _panel(a, panel, quorum, agreed);
+        if (!valid) vm.expectRevert(Tree.InvalidAttestation.selector);
+        tree.settle(a, sig);
+
+        assertEq(tree.settled(), valid && !failed);
+        assertEq(tree.activeAttempt(), valid ? 0 : 1);
+        assertEq(tree.giftPool(), valid && !failed ? 0 : pool);
+        assertEq(tree.usedRequestIds(a.requestId), valid);
+        _assertSolvent(tree);
+    }
 }

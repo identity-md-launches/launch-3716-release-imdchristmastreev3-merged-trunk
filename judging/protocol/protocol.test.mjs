@@ -78,6 +78,44 @@ test('Question respects limits including largest binding and separates API-only 
   assert.throws(() => p.oracleRequest(max, window), /safe JSON integers/);
 });
 
+test('Oracle request asks for a panel larger than its quorum and only for results the contract accepts', () => {
+  const request = p.oracleRequest(fields, window);
+  assert.deepEqual([request.panelSize, request.quorum], [p.ORACLE_PANEL.panelSize, p.ORACLE_PANEL.quorum]);
+  // One silent or differing seat must not leave a bound attempt without a verdict or a signed failure.
+  assert.ok(request.panelSize > request.quorum);
+  // Whatever the service signs at this quorum meets the frozen minimums and is a majority of the panel.
+  assert.ok(request.panelSize >= p.PANEL_TERMS.panel && request.panelSize <= p.MAX_PANEL_SIZE);
+  assert.ok(request.quorum >= p.PANEL_TERMS.quorum && request.quorum >= p.PANEL_TERMS.agreed);
+  assert.ok(request.quorum * 2 > request.panelSize);
+  for (const [panelSize, quorum] of [[50, 50], [99, 50], [100, 51], [100, 100]]) {
+    const custom = p.oracleRequest(fields, window, { panelSize, quorum });
+    assert.deepEqual([custom.panelSize, custom.quorum], [panelSize, quorum]);
+    assert.equal(JSON.stringify({ ...custom, panelSize: request.panelSize, quorum: request.quorum }),
+      JSON.stringify(request));
+  }
+  for (const [panelSize, quorum] of [[100, 50], [49, 49], [60, 49], [101, 60], [60, 61], [75.5, 50], ['75', 50]]) {
+    assert.throws(() => p.oracleRequest(fields, window, { panelSize, quorum }), /frozen minimums/);
+  }
+  // The panel fields are the request's alone: the hashed document does not carry them.
+  assert.ok(!p.questionDocument(fields, window).includes('panelSize'));
+});
+
+test('Question refuses an address or 32-byte hex value the oracle intake would lowercase', () => {
+  const mixedAddress = '0x5598AA9146215BC13EB26F2C692AD1461FD32982';
+  const mixedWord = '0x91A3E491C9DC4A399BBC418154F1BDEEA77713BD81914D8BFEE20E14CBB39944';
+  const entry = value => [{ key: 'signer', value }];
+  for (const value of [mixedAddress, mixedWord, '0x' + '0'.repeat(39) + 'A']) {
+    assert.throws(() => p.questionDocument(fields, window, 'q', entry(value)), /must be lowercase/);
+    assert.throws(() => p.questionDocument(fields, window, value, []), /must be lowercase/);
+  }
+  for (const value of [mixedAddress.toLowerCase(), mixedWord.toLowerCase(), `Signer ${mixedAddress}.`,
+    mixedAddress + 'A', mixedAddress.slice(0, -1), mixedAddress.replace('0x', '0X'), mixedAddress.slice(0, -1) + 'G']) {
+    assert.ok(p.questionDocument(fields, window, 'q', entry(value)).includes(`"signer":"${value}"`));
+  }
+  assert.ok([p.QUESTION, ...p.DEFINITIONS.flatMap(({ key, value }) => [key, value])]
+    .every(text => !/^0x[0-9a-fA-F]+$/.test(text)));
+});
+
 test('Goal UUID conversion is raw byte order, including uppercase and leading zeroes', () => {
   assert.equal(p.goalHexToUuid(fields.goal.toUpperCase().replace('0X', '0x')), uuid);
   assert.equal(p.goalUuidToHex(uuid.toUpperCase()), fields.goal);
