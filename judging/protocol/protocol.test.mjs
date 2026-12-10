@@ -236,3 +236,12 @@ test('Pending is distinct from terminal failure and cannot suppress a completed 
   assert.equal(p.failureWords(10000).length, 10);
   assert.throws(() => p.failureWords(0));
 });
+
+test('Question accepts at most the 16 frozen definitions the contract accepts', () => {
+  const entry = (i) => ({ key: `c${String(i).padStart(2, '0')}`, value: 'v' });
+  const sixteen = Array.from({ length: 16 }, (_, i) => entry(i));
+  assert.ok(p.questionDocument(fields, window, p.QUESTION, sixteen).includes('"c15":"v"'));
+  assert.throws(() => p.questionDocument(fields, window, p.QUESTION, [...sixteen, entry(16)]),
+    /Too many frozen definitions/);
+  assert.ok(p.DEFINITIONS.length <= 16);
+});

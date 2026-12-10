@@ -110,7 +110,7 @@ function questionParts(fields, window, question, entries) {
   safeText(question, 2000);
   const definitions = { binding: binding(fields) };
   let previous = 'binding';
-  requireThat(entries.length <= 32, 'Too many frozen definitions');
+  requireThat(entries.length <= 16, 'Too many frozen definitions');
   for (const { key, value } of entries) {
     safeText(key, 64);
     safeText(value, 512);

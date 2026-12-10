@@ -4,11 +4,14 @@ This repository holds the published V1 Solidity contract and web application as 
 
 | Path | Contents |
 | --- | --- |
-| `src/` | V1 contract |
-| `test/` | Published V1 contract tests, including the opt-in Sepolia fork suite |
+| `src/` | V1 contract (legacy reference, deployed by no launch) and `ImdChristmasTreeV3` with its two internal libraries in `src/v3/`, the only contract the Ethereum mainnet launch deploys |
+| `test/` | Published V1 contract tests, including the opt-in Sepolia fork suite; V3 suites in `test/v3/` and the launch rehearsal in `test/release/V3LaunchRehearsal.t.sol` |
 | `lib/forge-std/` | Vendored Foundry test library and licenses |
 | `web/` | Published application, slots, tree models, asset source, scripts and tests |
 | `docs/legacy/` | Baseline behaviour and deployment history |
+| `docs/contracts/` | V3 design and the mainnet release report |
+| `docs/abi/` | ABI of `ImdChristmasTreeV3` as built |
+| `ADAPTATION.md` | Each change made for the launch and why |
 
 ## Contract checks
 
@@ -20,6 +23,31 @@ forge test
 ```
 
 Set `IMD_SEPOLIA_FORK_RPC_URL` to opt into the published Sepolia fork suite.
+Set `IMD_MAINNET_FORK_RPC_URL` to an Ethereum mainnet archive endpoint to opt into the pinned mainnet rehearsal of the V3 constructor and closed-sale state. Without them those ten tests are reported as skipped.
+
+## V3 launch
+
+The launch deploys `ImdChristmasTreeV3` alone on Ethereum mainnet (chain 1) with the single constructor argument `$owner`, which becomes both the immutable `owner` and the immutable `feeBeneficiary`. It deploys with zero value and makes no follow-up call, so the sale starts closed and the judging terms unset. There is no token, pool, proxy or import of V1 state. See [the design](docs/contracts/DESIGN.md), [the release report](docs/contracts/RELEASE.md) and [ADAPTATION.md](ADAPTATION.md).
+
+Named constants of the contract:
+
+| Constant | Value | Meaning |
+| --- | --- | --- |
+| `SLOT_COUNT` | 10,000 | Ornament slots, 0 through 9999 |
+| `MAX_WISH_BYTES` | 280 | Longest wish, in bytes |
+| `deadline` | 1798761600 | 2027-01-01 00:00:00 UTC, exclusive for purchases |
+| `ROUND` | 1 | Round number committed in the snapshot |
+| `BIND_WINDOW` | 1 hour | Time the owner has to bind a Goal to a started attempt |
+| `MAX_PANEL_SIZE` | 100 | Largest panel an attestation may report |
+| `MAX_DEFINITIONS` | 16 | Most frozen definitions `setJudgingTerms` accepts, chosen in the launch adaptation so the largest accepted terms fit one mainnet transaction |
+
+### After launch
+
+These are the owner's steps and none of them is made by the launch. Swarm activation stays pending until they are done.
+
+1. Read `owner()`, `feeBeneficiary()`, `salesOpened()`, `salesOpen()`, `oracleSigner()`, `wishCount()`, `giftPool()` and `totalClaimable()` at the deployment block and compare them with the release report.
+2. Verify the Swarm-to-oracle pipeline and the production signer as the design requires, then call `setJudgingTerms` and `openSales` from the owner. Terms freeze when sales open.
+3. After the cutoff the owner calls `startAttempt()` and `bindGoal(goalId)`; anyone may deliver the signed result with `settle`.
 
 ## Web checks
 

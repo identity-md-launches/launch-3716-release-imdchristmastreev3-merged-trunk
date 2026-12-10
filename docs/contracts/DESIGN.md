@@ -56,8 +56,11 @@ Use the authenticated production signer only after verification. Entries are
 key/value strings sorted by strictly ascending ASCII key after the reserved
 key binding. The question and all entries must use printable ASCII without
 quotes or backslashes. The question takes 1–2,000 bytes, each key 1–64
-bytes and each value 1–512 bytes. Up to 32 frozen entries can accompany
-the generated binding. The terms commit to
+bytes and each value 1–512 bytes. Up to 16 frozen entries
+(`MAX_DEFINITIONS`) can accompany the generated binding. A full-size set of
+16 entries with a 2,000-byte question costs about 11.7M gas as one
+transaction, inside the 16,777,216-gas transaction cap of Ethereum mainnet
+(EIP-7825); the earlier limit of 32 accepted sets that could not be mined. The terms commit to
 `keccak256(abi.encode(signer,panel,quorum,agreed,questionText,entries))`.
 This is rulesHash. The owner cannot change any terms after opening sales.
 
@@ -87,8 +90,11 @@ verify finality, block timestamps, full wish count and the computed hash
 against contract state. The EVM does not provide a general historical
 finality or timestamp oracle.
 
-After cutoff anyone can call startAttempt if a paid wish exists, no attempt
-is active and the round is unsettled. The attempt counter starts at 1.
+After cutoff only the immutable owner can call startAttempt, and only if a
+paid wish exists, no attempt is active and the round is unsettled. Any other
+caller reverts with `Unauthorized()`. The owner commissions and pays for the
+judging Goal; a wallet with no standing can neither reserve the single attempt
+nor chain abandoned reservations. The attempt counter starts at 1.
 The starter alone can bind a nonzero bytes16 Goal UUID within the half-open
 one-hour interval. A bound UUID cannot be reused. There is only one active
 attempt at a time. Anyone can call `voidExpiredAttempt()` at or after
@@ -102,7 +108,8 @@ a signed terminal failure or settlement. An active or abandoned unbound
 attempt has a zero request ID. The existing `attempts(attempt)` tuple and
 lifecycle events retain their ABI.
 
-The ABI drops `ATTEMPT_WINDOW()` and adds `MAX_PANEL_SIZE()`. The former
+The ABI drops `ATTEMPT_WINDOW()` and adds `MAX_PANEL_SIZE()`. The launch
+adaptation adds `MAX_DEFINITIONS()`; `startAttempt()` keeps its signature. The former
 14-day elapsed-time checks in both settlement and voiding are removed.
 The one-hour binding window and individual signature validity still apply.
 
@@ -191,9 +198,10 @@ judge identities are verified by the off-chain path.
 
 Verify production Goal admission, payment recovery, authenticated terminal
 evidence, 50 independent reports, and a matching oracle that signs both
-verdicts and terminal failures. The starter can bind an arbitrary unused
-nonzero Goal ID, so a misbound job can block the round until the service
-authenticates failure. Reattestation and terminal-failure signing for bound
+verdicts and terminal failures. The owner, as the only starter, can bind an
+arbitrary unused nonzero Goal ID, so a Goal the owner misbinds can block the
+round until the service authenticates failure. Starting an attempt needs the
+owner's key: if the owner never starts one, the gift pool stays reserved. Reattestation and terminal-failure signing for bound
 jobs are release blockers until demonstrated. The signer is frozen when
 sales open. If it becomes unavailable or changes without continuity,
 credits for the reserved gift pool can remain blocked indefinitely.
@@ -204,6 +212,10 @@ provide local evidence. Production signing, deployment, forks, liability
 inspection, mainnet wiring, and UI publication remain release work.
 
 ## Verification results
+
+Results for the launch adaptation (owner-only attempts, 16-entry terms limit,
+mainnet fork rehearsal, predecessor recheck) are in [RELEASE.md](RELEASE.md).
+The table and notes below record the checks made before that adaptation.
 
 | Check | Result |
 | --- | --- |

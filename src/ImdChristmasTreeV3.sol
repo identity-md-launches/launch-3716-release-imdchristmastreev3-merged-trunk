@@ -12,6 +12,9 @@ contract ImdChristmasTreeV3 {
     uint256 public constant ROUND = 1;
     uint256 public constant BIND_WINDOW = 1 hours;
     uint16 public constant MAX_PANEL_SIZE = 100;
+    /// @notice Most frozen definitions setJudgingTerms accepts. A full-size set of this many entries
+    /// with a full-size question fits in one Ethereum mainnet transaction (EIP-7825 cap, 16,777,216 gas).
+    uint256 public constant MAX_DEFINITIONS = 16;
 
     struct Ornament {
         address owner;
@@ -138,7 +141,7 @@ contract ImdChristmasTreeV3 {
         if (
             signer == address(0) || signer == owner || panel < 50 || quorum < 50 || agreed < 50
                 || panel > MAX_PANEL_SIZE || agreed < quorum || agreed > panel || !Text.safe(questionText, 2000)
-                || entries.length > 32
+                || entries.length > MAX_DEFINITIONS
         ) {
             revert InvalidConfiguration();
         }
@@ -237,7 +240,11 @@ contract ImdChristmasTreeV3 {
         return wishes.length < 10 ? wishes.length : 10;
     }
 
+    /// @notice Reserves the single judging attempt. Only the immutable owner, who commissions and pays
+    /// for the judging Goal, may reserve it: a bound attempt has no time-only expiry, so an attempt taken
+    /// by a wallet with no standing could hold the whole gift pool behind a Goal nobody created.
     function startAttempt() external outsideClaim returns (uint256 n) {
+        if (msg.sender != owner) revert Unauthorized();
         if (block.timestamp < deadline || wishes.length == 0 || settled || activeAttempt != 0) {
             revert SettlementUnavailable();
         }

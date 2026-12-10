@@ -53,7 +53,9 @@ contract TreeV3Test is Test {
 
     function start(bytes16 goal) private {
         vm.warp(END);
+        vm.prank(OWNER);
         tree.startAttempt();
+        vm.prank(OWNER);
         tree.bindGoal(goal);
     }
 
@@ -113,6 +115,7 @@ contract TreeV3Test is Test {
         vm.expectRevert(Tree.NotOpen.selector);
         buy(alice, 0, bob);
         vm.expectRevert(Tree.SettlementUnavailable.selector);
+        vm.prank(OWNER);
         tree.startAttempt();
     }
 
@@ -162,7 +165,7 @@ contract TreeV3Test is Test {
         vm.expectRevert(Tree.InvalidConfiguration.selector);
         tree.setJudgingTerms(signer, 50, 50, 50, "q", defs);
         vm.expectRevert(Tree.InvalidConfiguration.selector);
-        tree.setJudgingTerms(signer, 50, 50, 50, "q", new Tree.Definition[](33));
+        tree.setJudgingTerms(signer, 50, 50, 50, "q", new Tree.Definition[](17));
         vm.stopPrank();
     }
 
@@ -242,6 +245,7 @@ contract TreeV3Test is Test {
         vm.expectRevert(Tree.SettlementUnavailable.selector);
         tree.settle(a, sig);
         vm.expectRevert(Tree.SettlementUnavailable.selector);
+        vm.prank(OWNER);
         tree.startAttempt();
         uint256 before = alice.balance;
         uint256 owed = tree.claimable(alice);
@@ -267,8 +271,10 @@ contract TreeV3Test is Test {
         buy(alice, 0, address(0));
         uint256 pool = tree.giftPool();
         vm.warp(END);
+        vm.prank(OWNER);
         tree.startAttempt();
         vm.expectRevert(Tree.SettlementUnavailable.selector);
+        vm.prank(OWNER);
         tree.startAttempt();
         vm.prank(alice);
         vm.expectRevert(Tree.Unauthorized.selector);
@@ -277,7 +283,9 @@ contract TreeV3Test is Test {
         tree.voidExpiredAttempt();
         vm.warp(END + 1 hours);
         tree.voidExpiredAttempt();
+        vm.prank(OWNER);
         tree.startAttempt();
+        vm.prank(OWNER);
         tree.bindGoal(bytes16(uint128(1)));
         bytes32[] memory voidIds = new bytes32[](1);
         voidIds[0] = bytes32(type(uint256).max);
@@ -287,9 +295,12 @@ contract TreeV3Test is Test {
         assertEq(tree.attemptRequestIds(2), a.requestId);
         assertEq(tree.attemptRequestIds(1), bytes32(0));
         assertEq(tree.activeAttempt(), 0);
+        vm.prank(OWNER);
         tree.startAttempt();
         vm.expectRevert(Tree.SettlementUnavailable.selector);
+        vm.prank(OWNER);
         tree.bindGoal(bytes16(uint128(1)));
+        vm.prank(OWNER);
         tree.bindGoal(bytes16(uint128(2)));
         bytes memory sig = sign(a);
         vm.expectRevert(Tree.InvalidAttestation.selector);
@@ -325,6 +336,7 @@ contract TreeV3Test is Test {
         vm.expectRevert(Tree.SettlementUnavailable.selector);
         tree.voidExpiredAttempt();
         vm.expectRevert(Tree.SettlementUnavailable.selector);
+        vm.prank(OWNER);
         tree.startAttempt();
         assertEq(tree.activeAttempt(), 1);
         assertEq(tree.giftPool(), pool);
