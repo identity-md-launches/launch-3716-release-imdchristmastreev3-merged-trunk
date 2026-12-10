@@ -6,8 +6,12 @@ signed or broadcast. Swarm activation remains pending.
 
 ## Reviewed source and rebuilt artifacts
 
-The deployable source is unchanged from revision
-`f0c8f0d96e7eaac27c505c0f5877f8dd2b3bc172`. Review covered
+The reviewed deployable source is revision
+`41290b95583fad204e3797a200668be4100d2fd7` (the merged trunk this round). It
+differs from the previously reviewed `f0c8f0d` in two checks only: frozen terms and
+attestations now require `2 * agreed > panelSize`, and `CanonicalText.safe`
+refuses a value that is exactly `0x` and 40 or 64 hex digits with any upper-case
+digit. Both were re-reviewed (see "Revision 41290b9" below). Review covered
 `src/ImdChristmasTreeV3.sol`, `src/v3/OracleV2.sol`, and
 `src/v3/CanonicalText.sol`, including every state-changing entry point,
 constructor, custody transition, canonical question encoder and signature check.
@@ -15,9 +19,9 @@ V1, tokens, pools and proxies are not part of the deployable application.
 
 | Source | SHA-256 |
 | --- | --- |
-| `src/ImdChristmasTreeV3.sol` | `bacdde52b700a5be3f88d9052ced07367296d932a7011956190c7c21f124af9e` |
+| `src/ImdChristmasTreeV3.sol` | `3cc05b3c16ecb4b9e3b2ceddee02d91124c06b668fb196c349a36a058ccf7d95` |
 | `src/v3/OracleV2.sol` | `1f766dd233ad6d748a4d3350a88628dd5db936a3a52440bdfabb1a6bb8f43293` |
-| `src/v3/CanonicalText.sol` | `06fe1337db1d90cad1247e478f155f43ed8ba1cfb7e5cc041b4f5d78f0be7d51` |
+| `src/v3/CanonicalText.sol` | `8742364c4dd6e95ebdf40caaf456d794f2123070d074594196c36a5b25d5442e` |
 
 Rebuilt with the repository's solc 0.8.30, optimizer 200, Cancun target,
 metadata hash disabled and CBOR metadata disabled. Both libraries are internal;
@@ -31,12 +35,12 @@ The ABI has exactly one nonpayable constructor with one `address` argument.
 
 | Artifact | Bytes | Keccak-256 |
 | --- | ---: | --- |
-| Creation code | 19,310 | `0x54def2f0c0c0576ee478e566790af21819ac40bb0f3caa600ddf7a72e7f20fb4` |
-| Initcode, including the single recipient word | 19,342 | `0x178b4b3e0f1f613746f70983cce7b01f211e889562eeb1986424e1c9c91372dc` |
-| Runtime with both recipient immutables resolved | 19,090 | `0xe00ecc78b179f06d74efb6f9e3f94a0ca8066e0313212f261b765b37bc4d36ff` |
+| Creation code | 19,706 | `0x0597984cf67248b65e66072ebf0d709eb70dbf8f06974f02a86e73747ebe1d02` |
+| Initcode, including the single recipient word | 19,738 | `0x79a2651b147399712504b66024bd6cc6f30b035f80cc7eb2e7819f88cb6b94ec` |
+| Runtime with both recipient immutables resolved | 19,486 | `0xca2246b2ae1aadab03e2e90a4011d54cafa0d1c41648cfe2bf8a42cbfdd2b6f5` |
 
-Runtime is 5,486 bytes below EIP-170; complete initcode is 29,810 bytes below
-EIP-3860. Tests now pin these identities so a different build requires a fresh
+Runtime is 5,090 bytes below EIP-170; complete initcode is 29,414 bytes below
+EIP-3860. The ABI is unchanged by revision 41290b9 (rebuilt and compared again). Tests now pin these identities so a different build requires a fresh
 review. The protected floor's runtime opcode scan is retained. Constructor
 nonce 1, zero balance, and empty application state confirm no child creation or
 state import in the rehearsed deployment. The supplied floor itself is pinned
@@ -85,6 +89,33 @@ refusal/retry, and all eight mutating entry points during the owner's callback.
 `assertSameAtWalletGas` checks return data and events at the minimum successful
 gas limit; separate checks verify actual ETH delivery, remaining credit and reserve.
 Only `claim()` makes an external value call in V3. It reverts on failed delivery.
+
+## Revision 41290b9
+
+The two changed checks were read against `docs/contracts/DESIGN.md` and
+`docs/judging/PROTOCOL.md`. No defect was found:
+
+- Majority rule. `setJudgingTerms` refuses frozen minima with `2 * agreed <= panel`,
+  and `settle` refuses any attestation with `2 * agreed <= panelSize`, verdict or
+  all-ff failure alike. Frozen minima satisfying the rule can always be met (an
+  attestation equal to the minima passes), so valid terms never lock a bound
+  attempt. Two disagreeing answers from one panel can no longer both qualify.
+- Hex-case refusal. Applied to the question, every key and every value. Only a
+  whole value of exactly `0x` + 40/64 hex digits with an upper-case digit is
+  refused; a `0X` prefix, a non-hex character, other lengths, or a value inside
+  longer text is accepted unchanged. Wish text never enters the question
+  document (only `snapshotHash()`), so buyers cannot make settlement unmatchable
+  this way.
+
+New tests in `test/v3/TreeV3Adversarial.t.sol`:
+`testFuzzHexCaseRefusalMatchesTheIntakeRewrite` (1,000 runs) compares the refusal
+with an independent model of the intake's rewrite ("refused exactly when lowercasing
+would change the value"), over lengths 39/40/41/63/64/65, both fields, and the
+characters on either side of each hex range. `testOnlyOneOfTwoConflictingHalfPanelAnswersCanEverCount`
+shows 50-of-100 verdict and failure are both rejected with all state untouched, the
+51-of-100 failure voids and consumes only its own request, and the verdict cannot be
+revived afterwards. The pinned bytecode identities in `V3LaunchRehearsal.t.sol` were
+updated to the rebuilt values above; nothing else in that file changed.
 
 ## Mainnet rehearsal and recipient
 
@@ -152,6 +183,16 @@ The seven inherited Sepolia lifecycle fork tests were not activated in this
 assignment; the read-only recheck above is independent of those tests.
 
 ## Test outcomes and reproduction
+
+Revision 41290b9 results (required fuzz seed): complete `forge test` with
+`MAINNET_RPC_URL` and `IMD_SEPOLIA_FORK_RPC_URL` empty: **149 passed, 0 failed,
+11 skipped; 160 total** (skips: 7 Sepolia lifecycle, 4 pinned mainnet). The
+accounting invariant again ran 128 runs / 16,384 calls with 0 handler reverts.
+This machine's shell cannot reach the mainnet relay, so the four mainnet fork
+tests at block 26598662 were not executed in this round from here; the
+configured result below is from the previous round's source and is to be
+re-established by the local check and verifier with the updated runtime hash.
+The tables below are the earlier round's record and are kept for history.
 
 All fuzz/invariant runs used
 `FOUNDRY_FUZZ_SEED=0x8f27377fd2a2ddc4b8e708289f2874ab68f47d9a508a5d4cf282704b11deee59`.

@@ -268,4 +268,77 @@ contract TreeV3AdversarialTest is TreeV3Fixture {
         assertEq(tree.wishesPage(type(uint256).max, type(uint256).max).length, 0);
         assertEq(tree.ornamentsPage(0, type(uint256).max).length, n);
     }
+
+    // --- Revision 41290b9: hex-case refusal and the panel-majority floor, checked against a model ----
+
+    /// @dev Independent model of the oracle intake's rewrite: a whole value of 0x and 40 or 64 hex digits is
+    /// lowercased. Such a value is refusable exactly when lowercasing would change it.
+    function _intakeRewrites(bytes memory b) private pure returns (bool) {
+        if ((b.length != 42 && b.length != 66) || b[0] != "0" || b[1] != "x") return false;
+        bool changed;
+        for (uint256 i = 2; i < b.length; ++i) {
+            bytes1 c = b[i];
+            bool digit = c >= "0" && c <= "9";
+            bool lower = c >= "a" && c <= "f";
+            bool upper = c >= "A" && c <= "F";
+            if (!digit && !lower && !upper) return false;
+            if (upper) changed = true;
+        }
+        return changed;
+    }
+
+    /// forge-config: default.fuzz.runs = 1000
+    function testFuzzHexCaseRefusalMatchesTheIntakeRewrite(uint256 seed, uint8 lengthSeed, uint8 place) public {
+        uint8[8] memory digits = [39, 40, 41, 63, 64, 65, 40, 64];
+        uint256 n = digits[lengthSeed % 8];
+        // Mostly hex of either case, occasionally the characters on either side of each hex range.
+        bytes memory alphabet = "0123456789abcdefABCDEF0123456789abcdefABCDEF/:@G`g";
+        bytes memory b = new bytes(n + 2);
+        b[0] = "0";
+        b[1] = seed % 31 == 0 ? bytes1("X") : bytes1("x");
+        for (uint256 i; i < n; ++i) {
+            uint256 r = uint256(keccak256(abi.encode(seed, i)));
+            b[i + 2] = alphabet[r % 7 == 0 ? r % alphabet.length : r % 44];
+        }
+        bool refused = _intakeRewrites(b);
+        Tree.Definition[] memory defs = new Tree.Definition[](1);
+        defs[0] = Tree.Definition("signer", place % 2 == 0 ? string(b) : "v");
+        string memory question = place % 2 == 0 ? "q" : string(b);
+        vm.prank(OWNER);
+        if (refused) vm.expectRevert(Tree.InvalidConfiguration.selector);
+        tree.setJudgingTerms(vm.addr(KEY), 50, 50, 50, question, defs);
+        assertEq(tree.oracleSigner(), refused ? address(0) : vm.addr(KEY));
+        if (!refused) assertEq(place % 2 == 0 ? tree.judgingDefinitions()[0].value : tree.question(), string(b));
+    }
+
+    /// @dev Frozen floors of 50/50/50 cannot be met by two disagreeing answers of one panel: once a majority
+    /// failure voids the attempt, the request is consumed and the reserved gifts are untouched.
+    function testOnlyOneOfTwoConflictingHalfPanelAnswersCanEverCount() public {
+        _round(12);
+        uint256 pool = tree.giftPool();
+        OracleV2.OracleAttestation memory verdict = _attest(tree, _descending(10), 77);
+        verdict.panelSize = 100;
+        verdict.agreed = 50;
+        _unchangedAfterRejectedResult(verdict, Tree.InvalidAttestation.selector);
+        OracleV2.OracleAttestation memory failure = _attest(tree, _failure(10), 78);
+        failure.panelSize = 100;
+        failure.agreed = 50;
+        _unchangedAfterRejectedResult(failure, Tree.InvalidAttestation.selector);
+        failure.agreed = 51;
+        bytes memory sig = _sign(tree, failure);
+        tree.settle(failure, sig);
+        (,,,, Tree.AttemptStatus status) = tree.attempts(1);
+        assertEq(uint8(status), uint8(Tree.AttemptStatus.Voided));
+        assertEq(tree.activeAttempt(), 0);
+        assertTrue(tree.usedRequestIds(failure.requestId));
+        assertFalse(tree.usedRequestIds(verdict.requestId));
+        assertEq(tree.giftPool(), pool);
+        assertFalse(tree.settled());
+        // The rejected half-panel verdict cannot be revived against the voided attempt.
+        verdict.agreed = 51;
+        sig = _sign(tree, verdict);
+        vm.expectRevert();
+        tree.settle(verdict, sig);
+        assertEq(tree.giftPool(), pool);
+    }
 }

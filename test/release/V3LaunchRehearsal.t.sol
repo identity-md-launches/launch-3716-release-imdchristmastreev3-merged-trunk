@@ -35,7 +35,7 @@ abstract contract V3LaunchChecks is Test {
     address internal constant RECIPIENT = 0x48E4E74fE1d0c14404cEB57B9fec5b21329C6ec9;
     bytes32 internal constant SALT = keccak256("ImdChristmasTreeV3 launch rehearsal");
     bytes32 internal constant REVIEWED_RUNTIME_HASH =
-        0xe00ecc78b179f06d74efb6f9e3f94a0ca8066e0313212f261b765b37bc4d36ff;
+        0xca2246b2ae1aadab03e2e90a4011d54cafa0d1c41648cfe2bf8a42cbfdd2b6f5;
 
     function _initCode(address initialOwner) internal pure returns (bytes memory) {
         return abi.encodePacked(type(Tree).creationCode, abi.encode(initialOwner));
@@ -159,10 +159,10 @@ contract V3LaunchLocalTest is V3LaunchChecks {
 
     function testReviewedCreationAndInitcodeIdentity() public pure {
         // Independently rebuilt with the repository's compiler settings; see REVIEW.md.
-        assertEq(type(Tree).creationCode.length, 19_310);
-        assertEq(keccak256(type(Tree).creationCode), 0x54def2f0c0c0576ee478e566790af21819ac40bb0f3caa600ddf7a72e7f20fb4);
-        assertEq(_initCode(RECIPIENT).length, 19_342);
-        assertEq(keccak256(_initCode(RECIPIENT)), 0x178b4b3e0f1f613746f70983cce7b01f211e889562eeb1986424e1c9c91372dc);
+        assertEq(type(Tree).creationCode.length, 19_706);
+        assertEq(keccak256(type(Tree).creationCode), 0x0597984cf67248b65e66072ebf0d709eb70dbf8f06974f02a86e73747ebe1d02);
+        assertEq(_initCode(RECIPIENT).length, 19_738);
+        assertEq(keccak256(_initCode(RECIPIENT)), 0x79a2651b147399712504b66024bd6cc6f30b035f80cc7eb2e7819f88cb6b94ec);
     }
 
     function testFactoryLaunchLeavesAClosedUnconfiguredSaleOwnedByTheRecipient() public {
