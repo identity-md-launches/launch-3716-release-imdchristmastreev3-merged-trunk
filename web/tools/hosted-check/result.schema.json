@@ -1,0 +1,787 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "IMD Christmas Tree hosted acceptance probe",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "testedAt",
+    "baseUrl",
+    "target",
+    "execution",
+    "browserVersion",
+    "requestedSoftwareGpu",
+    "sampling",
+    "manualReview",
+    "runs",
+    "automatedPass"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "testedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "baseUrl": {
+      "type": "string",
+      "format": "uri"
+    },
+    "target": {
+      "enum": [
+        "local-control",
+        "https-site"
+      ]
+    },
+    "execution": {
+      "enum": [
+        "headless-chromium-emulation",
+        "local-harness/headless-chromium-emulation"
+      ]
+    },
+    "browserVersion": {
+      "type": "string"
+    },
+    "requestedSoftwareGpu": {
+      "type": "boolean"
+    },
+    "sampling": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "warmupMs",
+        "sampleMs"
+      ],
+      "properties": {
+        "source": {
+          "const": "requestAnimationFrame"
+        },
+        "warmupMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sampleMs": {
+          "type": "integer",
+          "minimum": 1000
+        }
+      }
+    },
+    "manualReview": {
+      "const": "pending"
+    },
+    "runs": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 10,
+      "items": {
+        "$ref": "#/$defs/run"
+      }
+    },
+    "automatedPass": {
+      "type": "boolean"
+    },
+    "adapter": {
+      "type": "string"
+    },
+    "routes": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "live",
+          "0",
+          "100",
+          "10000",
+          "reduced"
+        ]
+      }
+    },
+    "interactionBounds": {
+      "type": "object",
+      "properties": {
+        "patience": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "interactionMs": {
+          "type": "integer"
+        }
+      }
+    },
+    "harness": {
+      "type": "object",
+      "description": "Present only for local-harness.mjs runs: loopback evidence, never hosted evidence.",
+      "required": [
+        "label",
+        "control",
+        "servedCsp",
+        "exportBytes"
+      ]
+    }
+  },
+  "$defs": {
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profile",
+        "mode",
+        "fixture",
+        "requestedUrl",
+        "finalUrl",
+        "navigationStatus",
+        "checks",
+        "assets",
+        "failedRequests",
+        "httpErrors",
+        "blockedRequests",
+        "cspEvents",
+        "console",
+        "pageErrors",
+        "probeErrors",
+        "scene",
+        "sceneAfterSample",
+        "controls",
+        "frameSample",
+        "measurementQualified",
+        "screenshot",
+        "pass"
+      ],
+      "properties": {
+        "profile": {
+          "enum": [
+            "desktop",
+            "mobile"
+          ]
+        },
+        "mode": {
+          "enum": [
+            "live-route",
+            "synthetic-fixture",
+            "reduced-motion-live"
+          ]
+        },
+        "fixture": {
+          "enum": [
+            null,
+            0,
+            100,
+            10000
+          ]
+        },
+        "requestedUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "finalUrl": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uri"
+        },
+        "navigationStatus": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "passed"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "passed": {
+                "type": "boolean"
+              },
+              "evidence": {}
+            }
+          }
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/asset"
+          }
+        },
+        "failedRequests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/requestFailure"
+          }
+        },
+        "httpErrors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/httpError"
+          }
+        },
+        "blockedRequests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/blockedRequest"
+          }
+        },
+        "cspEvents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cspEvent"
+          }
+        },
+        "console": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/consoleEvent"
+          }
+        },
+        "pageErrors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "probeErrors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "scene": {
+          "$ref": "#/$defs/scene"
+        },
+        "sceneAfterSample": {
+          "$ref": "#/$defs/scene"
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/controlGroup"
+          }
+        },
+        "frameSample": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/frames"
+            }
+          ]
+        },
+        "measurementQualified": {
+          "type": "boolean"
+        },
+        "screenshot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pass": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "synthetic-fixture"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "fixture": {
+                "enum": [
+                  0,
+                  100,
+                  10000
+                ]
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "fixture": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "measurementQualified": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "frameSample": {
+                "$ref": "#/$defs/frames"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "reduced-motion-live"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "measurementQualified": {
+                "const": false
+              },
+              "frameSample": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "asset": {
+      "type": "object",
+      "required": [
+        "url",
+        "kind",
+        "status",
+        "mimeType"
+      ],
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "document",
+            "model",
+            "image-or-texture",
+            "runtime",
+            "data",
+            "model-buffer"
+          ]
+        },
+        "status": {
+          "type": "integer"
+        },
+        "mimeType": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "csp": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cspReportOnly": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/event"
+          }
+        },
+        "error": {
+          "type": "string"
+        }
+      }
+    },
+    "requestFailure": {
+      "type": "object",
+      "required": [
+        "url",
+        "method",
+        "reason"
+      ],
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "httpError": {
+      "type": "object",
+      "required": [
+        "url",
+        "status"
+      ],
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "status": {
+          "type": "integer",
+          "minimum": 400
+        }
+      }
+    },
+    "blockedRequest": {
+      "type": "object",
+      "required": [
+        "url",
+        "method"
+      ],
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        }
+      }
+    },
+    "cspEvent": {
+      "type": "object",
+      "required": [
+        "documentURI",
+        "blockedURI",
+        "effectiveDirective",
+        "disposition",
+        "sourceFile",
+        "lineNumber"
+      ],
+      "properties": {
+        "documentURI": {
+          "type": "string"
+        },
+        "blockedURI": {
+          "type": "string"
+        },
+        "effectiveDirective": {
+          "type": "string"
+        },
+        "disposition": {
+          "enum": [
+            "enforce",
+            "report"
+          ]
+        },
+        "sourceFile": {
+          "type": "string"
+        },
+        "lineNumber": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "consoleEvent": {
+      "type": "object",
+      "required": [
+        "type",
+        "text",
+        "location"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "warning",
+            "error"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "location": {
+          "type": "object"
+        }
+      }
+    },
+    "controlGroup": {
+      "type": "object",
+      "required": [
+        "tab",
+        "observed",
+        "passed"
+      ],
+      "properties": {
+        "tab": {
+          "type": "string",
+          "description": "Hang, Wish, Account, or another Sections tab swept for transaction controls"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "signedOut": {
+          "type": "boolean"
+        },
+        "afterInteractions": {
+          "type": "boolean"
+        },
+        "observed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "disabled"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "disabled": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "event": {
+      "type": "object"
+    },
+    "scene": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "viewport",
+        "renderer",
+        "rendererClass",
+        "lods",
+        "ornaments",
+        "distinctSlots",
+        "fixtureLabel",
+        "visibleFixtureLabels",
+        "sceneMessage",
+        "stats",
+        "confirmedBlock",
+        "saleState",
+        "chainReadError",
+        "reducedMotion",
+        "autoRotate"
+      ],
+      "properties": {
+        "viewport": {
+          "type": "object",
+          "required": [
+            "width",
+            "height",
+            "dpr",
+            "canvasWidth",
+            "canvasHeight",
+            "touchPoints"
+          ],
+          "properties": {
+            "width": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "dpr": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "canvasWidth": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "canvasHeight": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "touchPoints": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "renderer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rendererClass": {
+          "enum": [
+            "no-webgl",
+            "context-lost",
+            "unknown",
+            "software",
+            "hardware-reported"
+          ]
+        },
+        "lods": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "meshes",
+              "mappedMeshes"
+            ],
+            "properties": {
+              "meshes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "mappedMeshes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "ornaments": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "distinctSlots": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "fixtureLabel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "visibleFixtureLabels": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sceneMessage": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stats": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "confirmedBlock": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]+$"
+        },
+        "saleState": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "chainReadError": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reducedMotion": {
+          "type": "boolean"
+        },
+        "autoRotate": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "frames": {
+      "type": "object",
+      "required": [
+        "warmupMs",
+        "sampleMs",
+        "elapsedMs",
+        "intervalsMs",
+        "sampleSize",
+        "medianMs",
+        "p95Ms"
+      ],
+      "properties": {
+        "warmupMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sampleMs": {
+          "type": "integer",
+          "minimum": 1000
+        },
+        "elapsedMs": {
+          "type": "number",
+          "minimum": 1000
+        },
+        "intervalsMs": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "sampleSize": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "medianMs": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "p95Ms": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    }
+  }
+}

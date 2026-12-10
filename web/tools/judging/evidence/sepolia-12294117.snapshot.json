@@ -1,0 +1,61 @@
+{
+  "format": "imd-judging-snapshot-v1",
+  "source": {
+    "chainId": 11155111,
+    "contract": "0xfb0c33907d902e7cc49fad5ce36b2ebc95072d6f",
+    "abiSha256": "0x9891ef4a156fb9eea0e45f3ee051f706e98e35187adc09fef23137c6832abb32"
+  },
+  "block": {
+    "number": "12294117",
+    "hash": "0xb096e5bedeeafadfc79062f4f8e75aef5489f6039ca900d63042991b05af5d6d",
+    "timestampUtc": "1796716284",
+    "confirmations": 2
+  },
+  "counts": {
+    "wishCount": "0",
+    "eligibleCount": "0",
+    "ornamentCount": "0",
+    "slotCount": 10000
+  },
+  "cutoff": {
+    "deadlineUtc": "0",
+    "settlementWindowSeconds": "0",
+    "settlementEndUtc": "0"
+  },
+  "commitments": {
+    "judgingPolicySha256": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "judgingPolicyURI": "",
+    "slotDataVersion": 0,
+    "slotDataSha256": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "judge": "0x0000000000000000000000000000000000000000",
+    "winnerSharesBps": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "failureRule": 0,
+    "failureRuleConfigured": false,
+    "launched": false,
+    "outcome": 0,
+    "owner": "0x48e4e74fe1d0c14404ceb57b9fec5b21329c6ec9",
+    "pendingOwner": "0x0000000000000000000000000000000000000000",
+    "feeBeneficiary": "0x48e4e74fe1d0c14404ceb57b9fec5b21329c6ec9"
+  },
+  "finance": {
+    "treasuryWei": "0",
+    "refundsAvailable": false
+  },
+  "pagination": {
+    "pageSize": 100,
+    "pages": []
+  },
+  "entries": [],
+  "digest": "0x051d2e4592c671d67d346ccb611082b56e599c107ec1e7ed9f870b29684066b5"
+}
