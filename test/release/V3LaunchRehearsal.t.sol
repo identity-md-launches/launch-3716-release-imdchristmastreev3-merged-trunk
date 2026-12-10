@@ -30,9 +30,12 @@ contract LaunchFactoryProbe {
 
 abstract contract V3LaunchChecks is Test {
     /// @dev The intended Ethereum mainnet recipient recorded in docs/contracts/DESIGN.md (Release status)
-    /// and the launch's $owner. Both immutable roles take this one constructor argument.
+    /// Both immutable roles must take this one constructor argument. This fixture cannot attest to
+    /// the eventual manifest's resolved $owner; that comparison remains a broadcast gate.
     address internal constant RECIPIENT = 0x48E4E74fE1d0c14404cEB57B9fec5b21329C6ec9;
     bytes32 internal constant SALT = keccak256("ImdChristmasTreeV3 launch rehearsal");
+    bytes32 internal constant REVIEWED_RUNTIME_HASH =
+        0xca2246b2ae1aadab03e2e90a4011d54cafa0d1c41648cfe2bf8a42cbfdd2b6f5;
 
     function _initCode(address initialOwner) internal pure returns (bytes memory) {
         return abi.encodePacked(type(Tree).creationCode, abi.encode(initialOwner));
@@ -72,6 +75,8 @@ abstract contract V3LaunchChecks is Test {
         assertEq(bytes(tree.question()).length, 0);
         assertEq(tree.judgingDefinitions().length, 0);
         assertEq(tree.wishCount(), 0);
+        assertEq(tree.wishesHash(), bytes32(0));
+        assertEq(tree.winners().length, 0);
         assertEq(tree.ornamentCount(), 0);
         assertEq(tree.giftPool(), 0);
         assertEq(tree.totalGiftContributed(), 0);
@@ -81,12 +86,14 @@ abstract contract V3LaunchChecks is Test {
         assertEq(tree.activeAttempt(), 0);
         assertEq(tree.deadline(), 1798761600);
         assertEq(address(tree).balance, 0, "deployment carried value");
+        assertEq(vm.getNonce(address(tree)), 1, "constructor created another contract");
     }
 
     /// @dev The floor's scan: runtime present, within EIP-170, and no reachable DELEGATECALL, CALLCODE
     /// or SELFDESTRUCT.
     function _assertRuntimeFloor(address application) internal view {
         bytes memory code = application.code;
+        assertEq(application.codehash, REVIEWED_RUNTIME_HASH, "runtime differs from the reviewed build");
         assertGt(code.length, 0, "missing runtime");
         assertLe(code.length, 24_576, "runtime exceeds EIP-170");
         bool reachable = true;
@@ -135,6 +142,7 @@ contract V3LaunchLocalTest is V3LaunchChecks {
     }
 
     function testConstructorIsNonpayableAndRefusesTheZeroOwner() public {
+        vm.deal(address(this), 1 ether);
         vm.expectRevert(Tree.InvalidAddress.selector);
         new Tree(address(0));
         bytes memory code = _initCode(RECIPIENT);
@@ -147,6 +155,14 @@ contract V3LaunchLocalTest is V3LaunchChecks {
             created := create(0, add(code, 32), mload(code))
         }
         assertTrue(created != address(0));
+    }
+
+    function testReviewedCreationAndInitcodeIdentity() public pure {
+        // Independently rebuilt with the repository's compiler settings; see REVIEW.md.
+        assertEq(type(Tree).creationCode.length, 19_706);
+        assertEq(keccak256(type(Tree).creationCode), 0x0597984cf67248b65e66072ebf0d709eb70dbf8f06974f02a86e73747ebe1d02);
+        assertEq(_initCode(RECIPIENT).length, 19_738);
+        assertEq(keccak256(_initCode(RECIPIENT)), 0x79a2651b147399712504b66024bd6cc6f30b035f80cc7eb2e7819f88cb6b94ec);
     }
 
     function testFactoryLaunchLeavesAClosedUnconfiguredSaleOwnedByTheRecipient() public {
@@ -184,29 +200,35 @@ contract V3LaunchLocalTest is V3LaunchChecks {
 }
 
 /// @notice Rehearsal of the exact constructor and closed-sale state on a pinned Ethereum mainnet fork.
-/// Opt in with IMD_MAINNET_FORK_RPC_URL (an archive endpoint for chain 1); skipped otherwise.
+/// Opt in with MAINNET_RPC_URL (URL or socket path for chain 1); skipped only when empty.
 contract V3MainnetForkRehearsalTest is V3LaunchChecks {
-    uint256 private constant FORK_BLOCK = 26_598_605;
-    bytes32 private constant FORK_HASH = 0x9d10375604f927606be034fee311da1aa964cf29197d6d95cff2c399c3d1bb5f;
-    uint256 private constant FORK_TIMESTAMP = 1796891351;
+    uint256 private constant FORK_BLOCK = 26_598_662;
+    bytes32 private constant FORK_HASH = 0xf806ec21fb04e1a1b6009f35432d1ad76ad7738ffbe236f5cb6a0cf6d247333a;
+    uint256 private constant FORK_TIMESTAMP = 1796892035;
+    // The only attributable predecessor identified in docs/legacy/BASELINE.md is on Sepolia.
+    address private constant SEPOLIA_PREDECESSOR = 0xFb0c33907d902e7cc49fad5ce36b2eBC95072D6f;
     bool private forkEnabled;
 
     modifier requiresFork() {
-        vm.skip(!forkEnabled, "Set IMD_MAINNET_FORK_RPC_URL to run the pinned Ethereum mainnet rehearsal");
+        if (!forkEnabled) vm.skip(true);
         _;
     }
 
     function setUp() public {
-        string memory rpcUrl = vm.envOr("IMD_MAINNET_FORK_RPC_URL", string(""));
+        string memory rpcUrl = vm.envOr("MAINNET_RPC_URL", string(""));
         if (bytes(rpcUrl).length == 0) return;
         vm.createSelectFork(rpcUrl, FORK_BLOCK);
         forkEnabled = true;
         assertEq(block.chainid, 1, "wrong fork chain");
         assertEq(block.number, FORK_BLOCK, "wrong fork block");
         assertEq(block.timestamp, FORK_TIMESTAMP, "wrong fork timestamp");
-        vm.roll(FORK_BLOCK + 1);
-        assertEq(blockhash(FORK_BLOCK), FORK_HASH, "wrong fork block hash");
-        vm.roll(FORK_BLOCK);
+        // blockhash(current block) is zero. Read the pinned header without rolling or reforking.
+        bytes memory byNumber = vm.rpc("eth_getBlockByNumber", '["0x195dd06",false]');
+        bytes memory byHash = vm.rpc(
+            "eth_getBlockByHash", '["0xf806ec21fb04e1a1b6009f35432d1ad76ad7738ffbe236f5cb6a0cf6d247333a",false]'
+        );
+        assertGt(byNumber.length, 0, "missing pinned header");
+        assertEq(byNumber, byHash, "fork block number and hash identify different headers");
     }
 
     function testForkExactConstructorLeavesClosedSale() public requiresFork {
@@ -218,6 +240,16 @@ contract V3MainnetForkRehearsalTest is V3LaunchChecks {
         emit log_named_address("rehearsal address (probe factory, not the launch address)", address(tree));
         emit log_named_bytes32("runtime code hash", address(tree).codehash);
         emit log_named_uint("runtime bytes", address(tree).code.length);
+        emit log_named_uint("fork block", FORK_BLOCK);
+        emit log_named_bytes32("fork block hash", FORK_HASH);
+    }
+
+    function testForkPredecessorAddressHasNoMainnetCodeOrBalance() public requiresFork {
+        assertEq(SEPOLIA_PREDECESSOR.code.length, 0, "predecessor address has mainnet code");
+        assertEq(SEPOLIA_PREDECESSOR.balance, 0, "predecessor address holds mainnet ETH");
+        (Tree tree, address factory, address launchWallet) = _launch(keccak256("no state imports"));
+        _assertClosedLaunchState(tree, factory, launchWallet);
+        assertEq(tree.claimable(SEPOLIA_PREDECESSOR), 0, "legacy claim imported");
     }
 
     function testForkRecipientAccountAtThePinnedBlock() public requiresFork {
